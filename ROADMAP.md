@@ -20,9 +20,9 @@ Its bugs are fixed in 0.5.3 (the review's "Status" says how). Still open there:
 1. **Gleba, what is left** (0.6 built `docs/plan-gleba-freshness.md`, phases 1 to 5: burner
    fuel, towers, spoiling, freshness from time held, capture of the holds, the way between
    planets).
-   - **Not seen with a player.** Everything was checked offline and in the headless game
-     (`run_headless.sh capture`); the new columns and dialogs have no screenshots yet. Run
-     `run_game.sh shots` and `features` on a machine with the full game, and add a Gleba zone.
+   - **Not looked at.** The new screens are built and pressed in the game by the features
+     driver (`run_headless.sh features`, its Gleba steps), but nobody has seen them: run
+     `run_game.sh features` on a machine with the full game and read `g01` to `g25`.
    - **A block below capacity holds longer** (`docs/solver.md`, open questions): the hold as
      read is used; a block built for far more than the plan needs is fresher in the plan than
      in the game.

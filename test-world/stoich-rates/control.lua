@@ -411,6 +411,8 @@ local function report()
   lines[#lines + 1] = string.format("%d case(s), %d failure(s); worst output difference %.2f%%", #cases, fails, worst)
   helpers.write_file("stoich-rates/report.txt", table.concat(lines, "\n"))
   helpers.write_file("stoich-rates/done.txt", fails == 0 and "pass" or "fail")
+  -- (run with --test-scenario, test-world/run_headless.sh rates: the game ends here)
+  pcall(function() script.finish_test(fails == 0) end)
 end
 
 -- Events --------------------------------------------------------------------------------------------

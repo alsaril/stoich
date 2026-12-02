@@ -9,7 +9,7 @@
 --
 -- The chain is two biochambers with a belt between them: the first makes more mash than
 -- the inserters carry, so mash waits in its output. Stoich's capture of it (the debug
--- interface's capture: holds, freshness) is set against the stacks themselves.
+-- interface's capture_area: holds, freshness) is set against the stacks themselves.
 
 local SURFACE = "stoich-capture"
 local OUT = "stoich-capture/"
@@ -228,7 +228,7 @@ local function chain_check()
   say("== the chain: yumako -> mash -> belt -> nutrients (freshness; pass: within %g points)", CHAIN_POINTS)
   local MASH, NUTRIENTS, YUMAKO = "item/yumako-mash", "item/nutrients", "item/yumako"
   -- (the chambers burn nutrients the script gives them: not the block's own)
-  local f = remote.call(D, "capture", SURFACE, CHAIN_AREA, { NUTRIENTS })
+  local f = remote.call(D, "capture_area", SURFACE, CHAIN_AREA, { NUTRIENTS })
   for _, line in ipairs(f.lines) do
     say("  captured: %s %s on %s x%s", line.kind, tostring(line.recipe), tostring(line.machine), tostring(line.count))
   end

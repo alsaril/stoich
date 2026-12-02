@@ -10,7 +10,7 @@
 #   ./run_game.sh churn        heavy mode while a driver keeps changing recipes, modules, machines and research -> churn.txt
 #                              (churn --no-heavy: the same at full speed, to try the driver)
 #   ./run_game.sh features     Space Age: plans per surface, recipe dialog with modules/beacons vs real machines,
-#                              voids and imports, quality (stoich-features scenario) -> screenshots/features, features.txt
+#                              voids and imports, quality, what spoils (stoich-features scenario) -> screenshots/features, features.txt
 #                              (features --heavy: in heavy mode, a desync check)
 #   ./run_game.sh dump "<save>"  load a copy of one of your saves with your own mod set and write
 #                              every Stoich plan to dump-<save>.json (the save itself is not touched)
@@ -177,7 +177,7 @@ case "$MODE" in
     "$B" --config "$G/config/config.ini" --mod-directory "$G/mods" --load-scenario stoich-features \
       --disable-audio --window-size 1920x1080 --disable-migration-window $HEAVY > "$G/run.out" 2>&1 &
     PID=$!
-    wait_for "$G/script-output/features/done.txt" $PID $([ -n "$HEAVY" ] && echo 3000 || echo 600); sleep 2; stop $PID
+    wait_for "$G/script-output/features/done.txt" $PID $([ -n "$HEAVY" ] && echo 4500 || echo 600); sleep 2; stop $PID
     [ -n "$HEAVY" ] && heavy_verdict
     mkdir -p "$HERE/screenshots/features" && rm -f "$HERE/screenshots/features/"*.png
     cp "$G/script-output/features/"*.png "$HERE/screenshots/features/" 2>/dev/null

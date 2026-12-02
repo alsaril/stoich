@@ -46,7 +46,7 @@ The same variables can also be set in the environment.
 | `desync` | The `shots` session in heavy mode (the game saves, reloads and compares its state every tick). | `DESYNC CHECK: PASS` or `FAIL` |
 | `churn` | Heavy mode while the `stoich-churn` driver keeps changing the world (recipes, modules, beacons, machines, research) and Stoich reads it (capture, rescan, save, delete). `churn --no-heavy` runs it at full speed. | `churn.txt` |
 | `rates k2` / `rates vanilla` / `rates sa` | Builds one machine per cell (`stoich-rates` scenario), captures each, runs them five game minutes and compares measured output with Stoich's rates (pass: within 1%). `sa` (Space Age) adds quality cells and runs 30 minutes: each item's total over its qualities within 1%, each quality within 4 standard deviations of its expected count. | `rates-k2.txt`, `rates-vanilla.txt`, `rates-sa.txt` |
-| `features` | Space Age (`stoich-features` scenario): plans per surface (a capture from Vulcanus's map), the recipe dialog with modules and beacons against real machines (must match exactly), voids, imports, splits, and quality (a rare assembler and a recycler with quality modules, Void all, the research notice). `features --heavy` runs it in heavy mode: a desync check. | `features.txt`, `screenshots/features/` |
+| `features` | Space Age (`stoich-features` scenario): plans per surface (a capture from Vulcanus's map), the recipe dialog with modules and beacons against real machines (must match exactly), voids, imports, splits, and quality (a rare assembler and a recycler with quality modules, Void all, the research notice). Last, what spoils (`gleba.lua`, screenshots `g01` to `g25`): a lone biochamber whose mash is left over (Let it spoil, Burnt, an egg row), then a tower with its trees and two biochambers with a belt between them, captured (what they hold, how fresh, the **+**), the recipe dialog (grown, spoils, fuel), a research sink that is on the way, an import that arrives at 70%, statistics, and a hold too long. `features --heavy` runs it in heavy mode: a desync check. | `features.txt`, `screenshots/features/` |
 | `dump "<save>"` | Loads a copy of one of your saves with your own enabled mods and writes every Stoich plan to JSON, then screenshots the plan window. For looking into a plan that misbehaves. Last, on a Fulgora plan, it times the plan balance with the game's profiler as its void's rows are taken away one at a time (`stoich-time` lines in `.game/factorio-current.log`; the copy of the save only). | `dump-<save>.json`, `screenshots/dump/` |
 | `play` | Loads the newest save of the test folder to play by hand (stays open). | |
 
@@ -55,16 +55,19 @@ driver's log (`FAILED`, `NOT SAVED`); the game log is `.game/factorio-current.lo
 
 ## Without a window: the headless build
 
-`run_headless.sh` runs checks that need the game but no player, in Factorio's headless server
+`run_headless.sh` runs checks that need the game but no window, in Factorio's headless server
 (Linux only; a free download from factorio.com/download, no account needed; its `data` folder
 has Space Age, Quality and Elevated rails). It works on a machine without a display, where
 `run_game.sh` can't run. Unpack it to `~/factorio-headless`, or set `FACTORIO_HEADLESS` in
 `local.env`. Its data folder is `test-world/.headless`.
 
 ```sh
-./run_headless.sh solver      # half a minute
-./run_headless.sh capture     # 40 game minutes in half a minute
-./run_headless.sh mechanics   # 3 game hours in about 3 minutes
+./run_headless.sh solver          # half a minute
+./run_headless.sh features        # ten seconds
+./run_headless.sh capture         # 40 game minutes in half a minute
+./run_headless.sh rates sa        # 30 game minutes in a minute and a half
+./run_headless.sh rates vanilla   # 5 game minutes in a few seconds
+./run_headless.sh mechanics       # 3 game hours in about 3 minutes
 ```
 
 | Mode | What it does | Output |
@@ -73,12 +76,17 @@ has Space Age, Quality and Elevated rails). It works on a machine without a disp
 
 | `solver` | The test suite's plans (`stoich/tests/fixtures`) balanced in the game: `solver_plans.lua` packs each as a plan string's table (and writes what plain Lua answers), the `stoich-solver` mod imports them through the debug interface (`import_plan`) and balances each as after a change and as Find a fix does (`balance`). Passes when every answer is the same in the game as in plain Lua; lists each balance's time by the game's profiler. Needs `lua`. Run it after a change to the solver. | `solver.txt` |
 
-| `capture` | What Stoich's capture reads against what machines did: the `stoich-capture` mod builds a machine per cell on a lab surface (stone furnaces on coal and wood, biochambers with modules and beacons, a burner drill, a captive biter spawner, an agricultural tower with all its plants), feeds and empties them by script for 30 game minutes and compares fuel burnt and items made with the captured line's rates (pass: within 1%; fuel is counted in joules). Then a chain of two biochambers with a belt between them: the capture's holds and freshness (the debug interface's `capture`) against the stacks' own `spoil_percent` (pass: within 2.5 points). Last, what this game's recipes say of freshness. | `capture.txt` |
+| `capture` | What Stoich's capture reads against what machines did: the `stoich-capture` mod builds a machine per cell on a lab surface (stone furnaces on coal and wood, biochambers with modules and beacons, a burner drill, a captive biter spawner, an agricultural tower with all its plants), feeds and empties them by script for 30 game minutes and compares fuel burnt and items made with the captured line's rates (pass: within 1%; fuel is counted in joules). Then a chain of two biochambers with a belt between them: the capture's holds and freshness (the debug interface's `capture_area`) against the stacks' own `spoil_percent` (pass: within 2.5 points). Last, what this game's recipes say of freshness. | `capture.txt` |
 
-A check there is a mod with `on_tick` steps; the map is made with `--create` and run with
-`--benchmark`, as fast as the machine goes. There is no player to open a window, so the GUI
-steps of the other modes' drivers don't apply; the parts of the `stoich-debug` interface that
-need no player do (`import_plan`, `balance`, `factories`, `time_balance`, `scan`, `capture`).
+| `features` | The `stoich-features` scenario of `run_game.sh features`, every step of it: the game's `--test-scenario` loads a scenario "headless with a player", so the driver opens the windows, presses the buttons and reads the drafts as it does in a window. Only the screenshots are missing. It ends when the driver's last step calls `script.finish_test`. Run it after a change to the GUI. | `features.txt` |
+| `rates sa` / `rates vanilla` | The `stoich-rates` scenario of `run_game.sh rates`, the same way (Krastorio 2 isn't in the headless download: `rates k2` needs the full game). | `rates-sa.txt`, `rates-vanilla.txt` |
+
+`mechanics`, `solver` and `capture` are mods with `on_tick` steps and no player: the map is
+made with `--create` and run with `--benchmark`, as fast as the machine goes; they use the
+parts of the `stoich-debug` interface that need no player (`import_plan`, `balance`,
+`factories`, `time_balance`, `scan`, `capture_area`). `features` and `rates` are scenarios with
+a player (`--test-scenario`, as fast as the machine goes too): what a window adds is the
+picture, so look at the screenshots of `run_game.sh` after a change to how things look.
 
 ## How it works
 

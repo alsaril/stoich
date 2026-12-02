@@ -478,7 +478,7 @@ if debug_setting and debug_setting.value then
     --- A capture of an area as a player's would be, without one: the factory it makes, with
     --- what the machines hold (holds, read) and its balance (result.fresh).
     --- @param external string[]? keys marked External as well (as the player would)
-    capture = function(surface_name, area, external)
+    capture_area = function(surface_name, area, external)
       local force = game.forces.player
       local surface = game.surfaces[surface_name]
       local entities = surface.find_entities_filtered({ area = area, type = scanner.PRODUCTION_TYPES, force = force })

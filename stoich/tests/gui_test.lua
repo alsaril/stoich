@@ -1355,6 +1355,18 @@ t.test("gui: the debug interface only exists when its hidden setting is on", fun
   t.eq(debug.dialog(p.index).kind, "recipe", "the open dialog's state")
   click(p, "dialog_close")
   t.truthy(storage.plans.nauvis.result.status ~= "CONFLICT")
+  -- the two captures: a player's opens the editor on what the area has (the drivers'), the
+  -- one without a player returns the factory
+  local q = boot({ debug_interface = true })
+  debug = mock.interfaces["stoich-debug"]
+  mock.crafter("assembling-machine", "assembling-machine-2", "yumako-processing", 2, 2, { input = { { name = "yumako", count = 10, spoiled = 0.2 } } })
+  debug.capture(q.index, { left_top = { x = 0, y = 0 }, right_bottom = { x = 4, y = 4 } })
+  t.truthy(draft_of(q), "the player's capture opens a draft")
+  t.eq(draft_of(q).factory.lines[1].recipe, "yumako-processing")
+  local f = debug.capture_area("nauvis", { left_top = { x = 0, y = 0 }, right_bottom = { x = 4, y = 4 } })
+  t.eq(f.lines[1].recipe, "yumako-processing")
+  t.eq(f.result.status, "EXACT")
+  t.truthy(f.holds["item/yumako"] > 0, "with what the machines hold")
 end)
 
 -- Plans per surface ---------------------------------------------------------------------------------

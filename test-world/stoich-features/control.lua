@@ -3,9 +3,16 @@
 -- recycler and a real assembler with modules and beacons, captures them, makes the same
 -- setups in the recipe dialog and compares the two flows. Then quality (0.5): a rare gear
 -- assembler and a recycler with legendary quality modules on a surface of their own,
--- Void all, statistics by item, the recipe dialog's tiers, and the research notice.
+-- Void all, statistics by item, the recipe dialog's tiers, and the research notice. Last,
+-- what spoils (0.6, gleba.lua): a tower and biochambers captured, what they hold, freshness,
+-- research, the way between planets.
 -- Screenshots of every screen.
 -- Writes script-output/features/report.txt, *.png and done.txt.
+--
+-- It also runs without a window: the headless build's --test-scenario gives it a player
+-- (test-world/run_headless.sh features). Everything but the screenshots happens there.
+
+local gleba = require("gleba")
 
 local D = "stoich-debug"
 local P = 1
@@ -129,9 +136,11 @@ local function build()
     quality_machine("assembling-machine-3", -3.5, "iron-gear-wheel", { name = "iron-plate", quality = "rare" }),
     quality_machine("recycler", 3.5, nil, { name = "iron-gear-wheel", quality = "uncommon" }),
   }
+  gleba.build({ clear = clear, place = place, power = power })
 end
 
-local function feed()
+local function feed(tick)
+  gleba.feed(tick)
   for _, cell in ipairs(storage.quality_cells or {}) do
     local e = cell.entity
     if e and e.valid then
@@ -491,11 +500,31 @@ step(function()
   game.forces.player.unlock_quality("legendary")
 end)
 
+-- Gleba -------------------------------------------------------------------------------------------
+for _, fn in ipairs(gleba.steps({
+  act = act, shot = shot, check = check, note = note, draft = draft, dialog = dialog, open_plan = open_plan,
+  open = function(what) remote.call(D, "open", P, what) end,
+  -- the player on another surface (its plan), every window closed
+  go = function(surface)
+    open_plan()
+    act("window_close")
+    player().teleport({ 16, -10 }, surface)
+  end,
+  capture = function(where) remote.call(D, "capture", P, where) end,
+  plan_status = plan_status,
+  plan_result = function(key) return remote.call("stoich", "plan_result", key) end,
+  factories = function(key) return remote.call(D, "factories", key) end,
+})) do
+  step(fn)
+end
+
 step(function()
   note("")
   note(string.format("%d failure(s)", fails))
   helpers.write_file(OUT .. "report.txt", table.concat(log_lines, "\n"))
   helpers.write_file(OUT .. "done.txt", fails == 0 and "pass" or "fail")
+  -- (run with --test-scenario: the game ends here)
+  pcall(function() script.finish_test(fails == 0) end)
 end)
 
 -- Events --------------------------------------------------------------------------------------------
@@ -513,7 +542,7 @@ script.on_event(defines.events.on_player_created, function(event)
 end)
 
 script.on_event(defines.events.on_tick, function(event)
-  feed()
+  feed(event.tick)
   local start = 180 -- machines run a while before the first capture
   local i = (event.tick - start) / GAP + 1
   if i >= 1 and i == math.floor(i) and steps[i] then

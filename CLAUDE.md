@@ -66,15 +66,20 @@ Kotlin tool).
   profile; it closes the game it started. Never kill a factorio process without checking
   its command line is the test instance. Krastorio 2 and Space Age don't go together:
   each mode enables its own mod set. Delete `dump` output after use (the user's save data).
-- `test-world/run_headless.sh` runs checks that need no player in the headless server (a
+- `test-world/run_headless.sh` runs checks that need no window in the headless server (a
   free download with Space Age's data; no display needed), in its own data folder
   (`test-world/.headless`). On a machine without the full game it is the only in-game check:
   game mechanics, prototype data, that the mod loads, and `solver`: the fixtures' plans
   balanced in the game's Lua must answer as plain Lua does (run it after a solver change; it
   times them too), and `capture`: machines built and run in the game against what the
-  capture reads of them, rates and freshness (run it after a change to the scanner). A check
-  is a mod with `on_tick` steps that writes a report to
+  capture reads of them, rates and freshness (run it after a change to the scanner). Those
+  are mods with `on_tick` steps that write a report to
   `script-output` (`stoich-mechanics`, `stoich-solver`, `stoich-capture`).
+- The headless game has a player when it loads a scenario with `--test-scenario`: `features`
+  (the whole `stoich-features` driver: the real GUI built, pressed and read, Gleba included;
+  ten seconds: run it after a GUI change) and `rates sa` / `rates vanilla` run there as in
+  `run_game.sh`, without the screenshots. A new screen gets its steps in the scenario
+  (`test-world/stoich-features`), then a look at its screenshot from `run_game.sh`.
 - What the game's data and API say wins over the docs and the wiki: measure it in a test mod
   (2.1 examples: a recipe has `categories`, not `category`; `LuaEntity.active` is read-only,
   set `disabled_by_script`; `get_max_energy_usage()` is per tick; `spoil_percent` is 0 to 1;
