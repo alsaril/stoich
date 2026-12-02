@@ -399,6 +399,9 @@ local function line_problems(line)
     if line.kind == "mining" and line.resource and not prototypes.entity[line.resource] then
       problems[#problems + 1] = "resource " .. line.resource
     end
+    if line.kind == "plant" and line.resource and not prototypes.entity[line.resource] then
+      problems[#problems + 1] = "plant " .. line.resource
+    end
     -- the tiers it was captured or set up with (a string from Space Age in a game without it)
     local function tier(q)
       if q and not prototypes.quality[q] then problems[#problems + 1] = "quality " .. q end
@@ -414,6 +417,7 @@ local function line_problems(line)
       tier(c.recipe_quality)
       tier(c.beacon_quality)
       if c.beacon and not prototypes.entity[c.beacon] then problems[#problems + 1] = "beacon " .. c.beacon end
+      if c.fuel and not prototypes.item[c.fuel] then problems[#problems + 1] = "fuel " .. c.fuel end
       for _, list in ipairs({ c.modules or {}, c.beacon_modules or {} }) do
         for _, m in ipairs(list) do
           if not prototypes.item[m.name] then problems[#problems + 1] = "module " .. m.name end

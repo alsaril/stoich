@@ -119,17 +119,17 @@ local function clamp(v, limits)
   return math.max(limits.low or DEFAULT_LIMITS.low, math.min(limits.high or DEFAULT_LIMITS.high, v))
 end
 
---- Speed, productivity and quality chance (fractions, 0.4 = +40%) of a machine from its own
---- base effect, its modules and its beacons, within the machine's limits. Research
+--- Speed, productivity, quality chance and energy consumption (fractions, 0.4 = +40%) of a
+--- machine from its own base effect, its modules and its beacons, within the machine's limits. Research
 --- productivity is not in it (the recipe line adds it).
 --- @param config table { modules = { [slot] = name }, module_qualities = { [slot] = tier }?,
 ---   machine_quality?, beacon = name?, beacon_quality?, beacon_count = n,
 ---   beacon_modules = { [slot] = name }, beacon_module_qualities = { [slot] = tier }? }
---- @return table { speed, productivity, quality }
+--- @return table { speed, productivity, quality, consumption }
 function modules.effect(machine, recipe, config)
   local recv = receiver(machine)
   local base = recv.base_effect or {}
-  local total = { speed = base.speed or 0, productivity = base.productivity or 0, quality = base.quality or 0 }
+  local total = { speed = base.speed or 0, productivity = base.productivity or 0, quality = base.quality or 0, consumption = base.consumption or 0 }
   local function add(name, quality, factor)
     local p = name and prototypes.item[name]
     if not (p and p.module_effects) then return end
@@ -153,6 +153,8 @@ function modules.effect(machine, recipe, config)
   -- a negative quality effect (speed modules) does nothing unless the machine allows it
   total.quality = clamp(total.quality, recv.quality_limits or { low = 0, high = 1000 })
   if total.quality < 0 then total.quality = 0 end
+  -- a machine never uses less than a fifth of its energy
+  total.consumption = clamp(total.consumption, recv.consumption_limits)
   return total
 end
 
@@ -160,7 +162,8 @@ end
 --- extras, capped as the game caps them.
 --- @param config table dialog shape (see modules.effect) with speed / prod: typed extras in %
 --- @param research_pct number the recipe's research productivity, in %
---- @return table { speed, prod, research, quality } (quality: the chance, a fraction)
+--- @return table { speed, prod, research, quality, consumption } (quality: the chance,
+---   consumption: the effect on energy use; fractions)
 function modules.totals(machine, recipe, config, research_pct)
   local effect = modules.effect(machine, recipe, config)
   -- the game never goes below -80% speed
@@ -170,7 +173,7 @@ function modules.totals(machine, recipe, config, research_pct)
   -- a recipe that doesn't allow quality gets none
   local quality = effect.quality
   if recipe.allowed_effects and recipe.allowed_effects.quality == false then quality = 0 end
-  return { speed = speed, prod = prod, research = research_pct, quality = quality }
+  return { speed = speed, prod = prod, research = research_pct, quality = quality, consumption = effect.consumption }
 end
 
 -- A line keeps its configuration as lists (they travel in export strings as they are);
@@ -217,6 +220,7 @@ function modules.line_config(dlg, machine)
     beacon_modules = beacons and to_list(dlg.beacon_modules, dlg.beacon_module_qualities) or nil,
     speed = (dlg.speed or 0) ~= 0 and dlg.speed or nil,
     prod = (dlg.prod or 0) ~= 0 and dlg.prod or nil,
+    fuel = dlg.fuel,
   }
 end
 
@@ -228,6 +232,7 @@ function modules.dialog_config(config)
     modules = mods, module_qualities = mq, machine_quality = config.machine_quality, recipe_quality = config.recipe_quality,
     beacon = config.beacon, beacon_quality = config.beacon_quality, beacon_count = config.beacon_count or 0,
     beacon_modules = bmods, beacon_module_qualities = bq, speed = config.speed or 0, prod = config.prod or 0,
+    fuel = config.fuel,
   }
 end
 

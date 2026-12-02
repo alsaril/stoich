@@ -551,6 +551,11 @@ function mock.reset(opts)
       end
     end
   end
+  -- fuels: joules an item, and what burns them
+  items["coal"].fuel_value, items["coal"].fuel_categories = 4e6, { "chemical" }
+  items["wood"] = proto("wood", { fuel_value = 2e6, fuel_categories = { "chemical" } })
+  items["nutrients"] = proto("nutrients", { fuel_value = 2e6, fuel_categories = { "nutrients" } })
+  for _, n2 in ipairs({ "yumako", "yumako-seed" }) do items[n2] = proto(n2) end
   for _, n2 in ipairs({ "water", "steam", "crude-oil", "heavy-oil", "light-oil", "petroleum-gas" }) do fluids[n2] = proto(n2) end
   local entities = {
     ["assembling-machine-2"] = proto("assembling-machine-2", { type = "assembling-machine", crafting_categories = { crafting = true }, get_crafting_speed = function() return 0.75 end,
@@ -564,7 +569,13 @@ function mock.reset(opts)
       profile = { 1, 0.7071, 0.5773, 0.5 }, allowed_effects = { consumption = true, speed = true, pollution = true } }),
     ["oil-refinery"] = proto("oil-refinery", { type = "assembling-machine", crafting_categories = { ["oil-processing"] = true }, get_crafting_speed = function() return 1 end }),
     ["chemical-plant"] = proto("chemical-plant", { type = "assembling-machine", crafting_categories = { chemistry = true }, get_crafting_speed = function() return 1 end }),
-    ["stone-furnace"] = proto("stone-furnace", { type = "furnace", crafting_categories = { smelting = true }, get_crafting_speed = function() return 1 end }),
+    -- a burner: 90 kW (the energy use is per tick)
+    ["stone-furnace"] = proto("stone-furnace", { type = "furnace", crafting_categories = { smelting = true }, get_crafting_speed = function() return 1 end,
+      burner_prototype = { effectivity = 1, fuel_categories = { chemical = true } }, get_max_energy_usage = function() return 90000 / 60 end }),
+    ["agricultural-tower"] = proto("agricultural-tower", { type = "agricultural-tower", agricultural_tower_radius = 3, growth_grid_tile_size = 3 }),
+    -- 50 fruit every 5 minutes
+    ["yumako-tree"] = proto("yumako-tree", { type = "plant", growth_ticks = 18000,
+      mineable_properties = { minable = true, mining_time = 0.5, products = { P("item", "yumako", 50) } } }),
     ["electric-mining-drill"] = proto("electric-mining-drill", { type = "mining-drill", mining_speed = 0.5, resource_categories = { basic = true }, fluidbox_prototypes = {} }),
     ["iron-ore"] = proto("iron-ore", { type = "resource", resource_category = "basic", infinite_resource = false, normal_resource_amount = 0,
       mineable_properties = { minable = true, mining_time = 1, products = { P("item", "iron-ore", 1) } } }),
@@ -584,6 +595,7 @@ function mock.reset(opts)
       end
     end
   end
+  items["yumako-seed"].plant_result = entities["yumako-tree"]
   prototypes = {
     item = items, fluid = fluids, recipe = recipes, entity = entities, virtual_signal = { ["signal-A"] = proto("signal-A"), ["signal-trash-bin"] = proto("signal-trash-bin"),
       ["signal-input"] = proto("signal-input"), ["signal-output"] = proto("signal-output") },
@@ -875,6 +887,9 @@ function mock.crafter(type, name, recipe_name, x, y, opts)
       return r, r and prototypes.quality[opts.recipe_quality or "normal"] or nil
     end,
     previous_recipe = opts.previous and { name = mock.force.recipes[opts.previous], quality = opts.recipe_quality or "normal" } or nil,
+    -- opts.fuel: the item in its burner; opts.consumption: the effect on its energy use
+    burner = opts.fuel and { currently_burning = { name = prototypes.item[opts.fuel], quality = "normal" }, inventory = { get_contents = function() return {} end } } or nil,
+    consumption_bonus = opts.consumption or 0,
   }
   -- opts.modules: { { name, quality? } } by slot; opts.beacons: { { name, quality?, modules } }
   local inv = module_inventory(proto_.module_inventory_size or 0, opts.modules)
@@ -890,6 +905,30 @@ function mock.crafter(type, name, recipe_name, x, y, opts)
   next_unit = next_unit + 1
   e.surface.entities[#e.surface.entities + 1] = e
   return e
+end
+
+--- An agricultural tower with its plants: { name = how many }, or a list of plant entities
+--- (to share one between towers).
+function mock.tower(x, y, plants)
+  local owned = {}
+  for i, plant in ipairs(plants) do owned[i] = plant end
+  local names = {}
+  for name in pairs(plants) do
+    if type(name) == "string" then names[#names + 1] = name end
+  end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    for i = 1, plants[name] do owned[#owned + 1] = mock.plant(name, x + i, y + #owned) end
+  end
+  local e = { valid = true, type = "agricultural-tower", name = "agricultural-tower", position = { x = x, y = y }, unit_number = next_unit,
+    prototype = prototypes.entity["agricultural-tower"], surface = mock.surface, quality = prototypes.quality.normal, owned_plants = owned }
+  next_unit = next_unit + 1
+  mock.surface.entities[#mock.surface.entities + 1] = e
+  return e
+end
+
+function mock.plant(name, x, y)
+  return { valid = true, type = "plant", name = name, position = { x = x, y = y }, prototype = prototypes.entity[name] }
 end
 
 function mock.boiler(x, y, fuel)

@@ -234,7 +234,7 @@ end
 --- Recipe or resource sprite of a line.
 function common.line_sprite(line)
   if line.kind == "recipe" and line.recipe then return valid_sprite("recipe/" .. line.recipe) end
-  if line.kind == "mining" and line.resource then return valid_sprite("entity/" .. line.resource) end
+  if (line.kind == "mining" or line.kind == "plant") and line.resource then return valid_sprite("entity/" .. line.resource) end
   if line.kind == "pump" and line.resource then return valid_sprite("fluid/" .. line.resource) end
   return "utility/custom_tag_icon"
 end
@@ -249,7 +249,7 @@ function common.line_caption(line)
     local p = prototypes.recipe[line.recipe]
     return p and p.localised_name or line.recipe
   end
-  if line.kind == "mining" and line.resource then
+  if (line.kind == "mining" or line.kind == "plant") and line.resource then
     local p = prototypes.entity[line.resource]
     return p and p.localised_name or line.resource
   end

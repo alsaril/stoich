@@ -69,6 +69,7 @@ local function capture(p, entities)
 end
 
 local function draft_of(p) return storage.players[p.index].draft end
+local function model_of() return require("scripts.model") end
 
 t.test("gui: window opens, statistics opens over it, hotkey toggles", function()
   local p = boot()
@@ -2225,6 +2226,123 @@ t.test("gui: the recipe dialog copies a machine's modules and beacons from the m
   p.clear_cursor()
   t.truthy(dialog(p), "back after Q")
   t.eq(storage.players[1].pick_machine, nil)
+end)
+
+t.test("gui: a machine with a burner takes its fuel: captured, in the dialog, copied from a machine", function()
+  local p = boot()
+  -- two furnaces on coal and one on wood: 90 kW each, 4 MJ and 2 MJ an item
+  local furnaces = {
+    mock.crafter("furnace", "stone-furnace", "iron-plate", 0, 0, { fuel = "coal" }),
+    mock.crafter("furnace", "stone-furnace", "iron-plate", 1, 0, { fuel = "coal" }),
+    mock.crafter("furnace", "stone-furnace", "iron-plate", 2, 0, { fuel = "wood", consumption = 0.5 }),
+  }
+  capture(p, furnaces)
+  local line = draft_of(p).factory.lines[1]
+  t.eq(line.count, 3)
+  t.near(line.flow["item/iron-plate"], 1 / 3.2)
+  t.near(line.flow["item/coal"], -(2 * 90000 / 4e6) / 3, 1e-12, "the average of the three")
+  t.near(line.flow["item/wood"], -(90000 * 1.5 / 2e6) / 3, 1e-12, "with its consumption effect")
+  t.eq(#line.variants, 2, "the fuel is part of what a machine is worked out from")
+  t.map_near(require("scripts.scanner").line_flow(line, mock.force), line.flow, 1e-12, "worked out again: the same")
+  t.eq(draft_of(p).factory.external["item/coal"], true, "an input of the factory")
+  t.eq(draft_of(p).factory.result.status, "EXACT")
+  click(p, "editor_cancel")
+  -- by hand: the dialog asks what a furnace burns (the first by name until the player picks)
+  open(p)
+  click(p, "fac_new_recipe")
+  mock.pick(p, mock.find(dialog(p), "dlg_item"), "iron-ore")
+  local dlg = storage.players[1].dialog
+  t.eq(dlg.recipe, "iron-plate")
+  t.eq(dlg.fuel, "coal")
+  mock.pick(p, mock.find(dialog(p), "dlg_fuel"), "wood")
+  t.eq(storage.players[1].dialog.fuel, "wood")
+  -- copied from a machine: its fuel too
+  click(p, "dlg_pick_machine")
+  mock.fire("on_player_selected_area", { player_index = 1, item = TOOL, entities = { furnaces[1] }, area = AREA, surface = mock.surface })
+  t.eq(storage.players[1].dialog.fuel, "coal")
+  mock.pick(p, mock.find(dialog(p), "dlg_fuel"), "wood")
+  click(p, "dlg_recipe_ok")
+  line = draft_of(p).factory.lines[1]
+  t.eq(line.config.fuel, "wood")
+  t.near(line.flow["item/wood"], -90000 / 2e6, 1e-12)
+  t.map_near(require("scripts.scanner").line_flow(line, mock.force), line.flow, 1e-12)
+  click(p, "editor_cancel")
+  -- the next furnace of this player starts on wood; a machine without a burner has no fuel
+  click(p, "fac_new_recipe")
+  mock.pick(p, mock.find(dialog(p), "dlg_item"), "iron-ore")
+  t.eq(storage.players[1].dialog.fuel, "wood")
+  mock.pick(p, mock.find(dialog(p), "dlg_item"), "copper-cable")
+  t.eq(mock.find(dialog(p), "dlg_fuel"), nil)
+  click(p, "dlg_recipe_ok")
+  t.eq(draft_of(p).factory.lines[1].config.fuel, nil)
+  -- a string keeps both; a fuel this game lacks makes the line invalid, not a crash
+  local exchange = require("scripts.exchange")
+  local f = model_of().new_factory("factory")
+  model_of().add_line(f, { kind = "recipe", recipe = "iron-plate", machine = "stone-furnace", count = 1, flow = { ["item/iron-plate"] = 1 },
+    config = { machine = "stone-furnace", fuel = "no-such-fuel" },
+    variants = { { n = 1, speed = 1, productivity = 0, quality_chance = 0, fuel = { ["item/coal"] = -0.0225 } } } })
+  local back = exchange.deserialize_factory(exchange.serialize_factory(f))
+  t.eq(back.lines[1].config.fuel, "no-such-fuel")
+  t.near(back.lines[1].variants[1].fuel["item/coal"], -0.0225)
+  model_of().validate_factory(back)
+  t.eq(back.invalid[1], "fuel no-such-fuel")
+end)
+
+t.test("gui: agricultural towers are captured with their plants, and added by hand", function()
+  local p = boot()
+  -- two towers: 10 plants each, and one more that both have registered
+  local shared = mock.plant("yumako-tree", 50, 50)
+  local towers = { mock.tower(0, 0, { shared, ["yumako-tree"] = 10 }), mock.tower(20, 0, { shared, ["yumako-tree"] = 10 }) }
+  capture(p, towers)
+  local d = draft_of(p)
+  local line = d.factory.lines[1]
+  t.eq(line.kind, "plant") t.eq(line.resource, "yumako-tree") t.eq(line.machine, "agricultural-tower")
+  t.eq(line.count, 2)
+  t.near(line.plants, 10.5, 1e-12, "the shared plant counts once between them")
+  -- a plant: 50 fruit and a seed every 300 s
+  t.near(line.flow["item/yumako"], 10.5 * 50 / 300, 1e-12)
+  t.near(line.flow["item/yumako-seed"], -10.5 / 300, 1e-12)
+  t.eq(d.factory.result.status, "EXACT")
+  t.eq(d.factory.icon.name, "yumako", "named after the fruit")
+  t.truthy(mock.text(editor_win(p)):find("item-name.yumako-tree", 1, true), "the line is the plant")
+  click(p, "editor_cancel")
+  -- a tower with nothing planted is idle
+  capture(p, { mock.tower(0, 0, {}), towers[1] })
+  t.eq(draft_of(p).factory.lines[2].idle, true)
+  click(p, "editor_cancel")
+  -- by hand: the fruit lists its plant first; a tower's squares in reach by default
+  open(p)
+  click(p, "fac_new_recipe")
+  mock.pick(p, mock.find(dialog(p), "dlg_item"), "yumako")
+  local dlg = storage.players[1].dialog
+  t.eq(dlg.plant, "yumako-tree") t.eq(dlg.recipe, nil)
+  t.eq(dlg.plants, 48, "7 x 7 squares less the tower's own")
+  t.eq(mock.find(dialog(p), "dlg_module"), nil, "no modules, no fuel")
+  mock.type_text(p, mock.find(dialog(p), "dlg_num", { field = "plants" }), "24")
+  mock.type_text(p, mock.find(dialog(p), "dlg_num", { field = "count" }), "3")
+  click(p, "dlg_recipe_ok")
+  line = draft_of(p).factory.lines[1]
+  t.eq(line.kind, "plant") t.eq(line.count, 3) t.eq(line.plants, 24) t.eq(line.manual, true)
+  t.near(line.flow["item/yumako"], 24 * 50 / 300, 1e-12)
+  t.eq(draft_of(p).factory.anchors[line.id], 3)
+  t.eq(draft_of(p).factory.result.status, "EXACT")
+  mock.click(p, mock.named(scr(p), "stoich_save"))
+  -- the seed lists the plant as what uses it, after its recipes; a string keeps the line
+  click(p, "fac_new_recipe")
+  mock.pick(p, mock.find(dialog(p), "dlg_item"), "yumako-seed")
+  dlg = storage.players[1].dialog
+  t.eq(dlg.grown.uses[1], "yumako-tree")
+  mock.select(p, mock.find(dialog(p), "dlg_recipe_pick"), 1)
+  t.eq(storage.players[1].dialog.plant, "yumako-tree")
+  click(p, "dialog_close")
+  local exchange = require("scripts.exchange")
+  local saved = model_of().get(model_of().factory_ids("nauvis")[1])
+  local back = exchange.deserialize_factory(exchange.serialize_factory(saved))
+  t.eq(back.lines[1].kind, "plant") t.eq(back.lines[1].plants, 24)
+  -- a game without the plant: the line is invalid
+  prototypes.entity["yumako-tree"] = nil
+  model_of().validate_factory(back)
+  t.eq(back.invalid[1], "plant yumako-tree")
 end)
 
 t.test("gui: suggested fixes list the imports first", function()

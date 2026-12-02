@@ -37,7 +37,7 @@ local function serialize_line(line)
     overridden = line.overridden or false, idle = line.idle, key = line.key,
     speed_pct = line.speed_pct, prod_pct = line.prod_pct, manual = line.manual, assigned_from = line.assigned_from,
     recipe_quality = line.recipe_quality, machine_quality = line.machine_quality,
-    variants = line.variants, config = line.config,
+    variants = line.variants, config = line.config, plants = line.plants,
   }
 end
 
@@ -61,7 +61,7 @@ end
 -- Reading a string: everything is checked and rebuilt, nothing is taken as it comes,
 -- so a hand-edited or foreign string can't leave data the GUI would trip over later.
 
-local LINE_KINDS = { recipe = true, mining = true, pump = true, custom = true }
+local LINE_KINDS = { recipe = true, mining = true, pump = true, custom = true, plant = true }
 
 local function str(v, max)
   if type(v) ~= "string" then return nil end
@@ -126,7 +126,10 @@ local function variants_of(v, kind)
         local speed = num(x.speed)
         -- a crafter needs its speed, a drill its base flow
         if (kind == "recipe" and speed) or (kind == "mining" and base) then
-          out[#out + 1] = { n = n, speed = speed, productivity = prod, quality_chance = math.max(0, math.min(1, num(x.quality_chance) or 0)), base = base }
+          -- (what a machine with a burner takes and leaves a second)
+          local fuel = type(x.fuel) == "table" and flow_of(x.fuel) or nil
+          out[#out + 1] = { n = n, speed = speed, productivity = prod, quality_chance = math.max(0, math.min(1, num(x.quality_chance) or 0)), base = base,
+            fuel = fuel and next(fuel) and fuel or nil }
         end
       end
     end
@@ -160,7 +163,7 @@ local function config_of(c)
     machine = str(c.machine), machine_quality = tier(c.machine_quality), recipe_quality = tier(c.recipe_quality),
     modules = module_list(c.modules), beacon = str(c.beacon), beacon_quality = tier(c.beacon_quality),
     beacon_count = count and math.max(0, math.min(1000, math.floor(count))) or nil, beacon_modules = module_list(c.beacon_modules),
-    speed = num(c.speed), prod = num(c.prod),
+    speed = num(c.speed), prod = num(c.prod), fuel = str(c.fuel),
   }
 end
 
@@ -173,7 +176,7 @@ local function deserialize_line(l, id)
     speed_pct = num(l.speed_pct), prod_pct = num(l.prod_pct), manual = l.manual == true or nil,
     assigned_from = str(l.assigned_from),
     recipe_quality = tier(l.recipe_quality), machine_quality = tier(l.machine_quality),
-    variants = variants_of(l.variants, l.kind), config = config_of(l.config),
+    variants = variants_of(l.variants, l.kind), config = config_of(l.config), plants = num(l.plants),
   }
 end
 

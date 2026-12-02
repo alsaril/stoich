@@ -463,6 +463,16 @@ if debug_setting and debug_setting.value then
       end
       return r
     end,
+    --- What a capture of an area reads, without a player: scanner.scan_entities of the
+    --- machines there (the player force's).
+    scan = function(surface_name, area)
+      local types = {}
+      for _, t in ipairs(scanner.PRODUCTION_TYPES) do types[#types + 1] = t end
+      for _, t in ipairs(scanner.GENERATOR_TYPES) do types[#types + 1] = t end
+      local force = game.forces.player
+      local entities = game.surfaces[surface_name].find_entities_filtered({ area = area, type = types, force = force })
+      return scanner.scan_entities(entities, force)
+    end,
     --- Names of the surfaces that have a plan.
     plan_keys = function()
       return model.plan_keys()

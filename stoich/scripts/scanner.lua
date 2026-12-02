@@ -7,7 +7,7 @@ local modules = require("scripts.modules")
 
 local scanner = {}
 
-scanner.PRODUCTION_TYPES = { "assembling-machine", "furnace", "rocket-silo", "mining-drill", "offshore-pump" }
+scanner.PRODUCTION_TYPES = { "assembling-machine", "furnace", "rocket-silo", "mining-drill", "offshore-pump", "agricultural-tower" }
 scanner.GENERATOR_TYPES = { "boiler", "generator", "burner-generator", "reactor" }
 
 local production_type, generator_type = {}, {}
@@ -148,6 +148,41 @@ function scanner.pump_flow(fluid, pumping_speed)
   return { [fp_util.key("fluid", fluid)] = pumping_speed * 60 }
 end
 
+--- Fuel a machine with a burner uses (and what it leaves burnt), a second.
+--- @param watts number its energy use a second, with the consumption effect
+--- @param fuel_key string the item it burns
+--- @param fuel_value number joules in one item
+--- @param effectivity number? the burner's (default 1)
+--- @param burnt_key string? what a burnt item leaves
+function scanner.fuel_flow(watts, fuel_key, fuel_value, effectivity, burnt_key)
+  local per_item = (fuel_value or 0) * (effectivity or 1)
+  if not fuel_key or per_item <= 0 or not watts or watts <= 0 then return {} end
+  local rate = watts / per_item
+  local flow = { [fuel_key] = -rate }
+  if burnt_key then flow[burnt_key] = rate end
+  return flow
+end
+
+--- Flow of one agricultural tower: each plant gives its harvest and takes a seed once in its
+--- growth time.
+--- @param plants table[] { products, growth_ticks, seed = name?, n = plants (a plant several
+---   towers share counts as a part) }
+function scanner.plant_flow(plants)
+  local flow = {}
+  for _, p in ipairs(plants) do
+    if (p.growth_ticks or 0) > 0 then
+      local cycles = p.n * 60 / p.growth_ticks
+      for _, product in ipairs(p.products or {}) do
+        if product.type == "item" or product.type == "fluid" then
+          add(flow, fp_util.key(product.type, product.name), scanner.product_amount(product) * cycles)
+        end
+      end
+      if p.seed then add(flow, fp_util.key("item", p.seed), -cycles) end
+    end
+  end
+  return flow
+end
+
 --- Line grouping key: (kind, recipe or resource, machine), and the recipe's and the
 --- machine's tier when not normal (rescans of factories from before quality still match).
 function scanner.group_key(kind, what, machine, recipe_quality, machine_quality)
@@ -157,18 +192,21 @@ function scanner.group_key(kind, what, machine, recipe_quality, machine_quality)
 end
 
 --- A machine's own values (no research) as a variant key: machines of one line with the
---- same modules and beacons share a variant. A drill's speed is in its `base` flow.
+--- same modules and beacons (and fuel) share a variant. A drill's speed is in its `base` flow.
 local function variant_key(e)
   local speed = e.kind == "mining" and 0 or (e.speed or 0)
-  return string.format("%.12g|%.12g|%.12g", speed, e.own_productivity or 0, e.quality_chance or 0)
+  local key = string.format("%.12g|%.12g|%.12g", speed, e.own_productivity or 0, e.quality_chance or 0)
+  for _, k in ipairs(fp_util.sorted_keys(e.fuel or {})) do key = key .. string.format("|%s=%.12g", k, e.fuel[k]) end
+  return key
 end
 
 --- Group per-entity results into lines. Pure.
 --- @param entries table[] { kind, recipe?, resource?, machine, flow?, idle?, speed?, productivity?,
----   own_productivity?, quality_chance?, base? (a drill's flow at no productivity) }
+---   own_productivity?, quality_chance?, base? (a drill's flow at no productivity),
+---   fuel? (what its burner takes and leaves a second: in flow too) }
 --- @return table[] lines without ids, sorted by key; flow is the average per machine.
 ---   Lines of entries with own_productivity keep their inputs: `variants`, one per distinct
----   set of machine values ({ n, speed, productivity, quality_chance, base? }), sorted.
+---   set of machine values ({ n, speed, productivity, quality_chance, base?, fuel? }), sorted.
 function scanner.group(entries)
   local groups, keys = {}, {}
   for _, e in ipairs(entries) do
@@ -183,6 +221,7 @@ function scanner.group(entries)
       keys[#keys + 1] = key
     end
     g.count = g.count + 1
+    if e.plants then g.plants = (g.plants or 0) + e.plants end
     for k, v in pairs(e.flow or {}) do g.sum[k] = (g.sum[k] or 0) + v end
     if e.speed then
       g.speed = g.speed + e.speed
@@ -196,7 +235,7 @@ function scanner.group(entries)
       local v = g.variants[vk]
       if not v then
         v = { n = 0, speed = e.kind ~= "mining" and e.speed or nil, productivity = e.own_productivity, quality_chance = e.quality_chance or 0,
-          base = e.base and {} or nil }
+          base = e.base and {} or nil, fuel = e.fuel }
         g.variants[vk] = v
         g.variant_keys[#g.variant_keys + 1] = vk
       end
@@ -227,6 +266,7 @@ function scanner.group(entries)
       end
     end
     lines[#lines + 1] = {
+      plants = g.plants and g.plants / g.count or nil,
       kind = g.kind, recipe = g.recipe, resource = g.resource, machine = g.machine,
       count = g.count, flow = flow, idle = g.idle, key = key, overridden = false, fluid_keys = {},
       -- averages, for the /stoich-lines check against machine tooltips
@@ -365,6 +405,64 @@ local function quality_chance(entity)
   return q > 0 and q or 0
 end
 
+--- What a burner burns: the item burning, else the first in its fuel inventory (runtime).
+--- @return string? name, string? tier (nil: normal)
+local function burning_item(burner)
+  local burning = burner.currently_burning
+  if burning and burning.name then return recipe_name(burning.name), tier_name(burning.quality) end
+  local contents = burner.inventory and burner.inventory.get_contents()
+  local first = contents and contents[1]
+  if first then return first.name, tier_name(first.quality) end
+  return nil
+end
+
+--- A fuel item's flow in a machine of this prototype (runtime).
+--- @param consumption number the consumption effect on it (0.3 = +30%)
+local function prototype_fuel(proto, machine_quality, consumption, name, quality)
+  local item = name and prototypes.item[name]
+  local burner = proto.burner_prototype
+  if not (item and burner) then return nil end
+  -- (the energy use is per tick)
+  local watts = (proto.get_max_energy_usage(machine_quality) or 0) * 60 * math.max(0.2, 1 + (consumption or 0))
+  local burnt = item.burnt_result
+  local flow = scanner.fuel_flow(watts, fp_util.key("item", name, quality), item.fuel_value, burner.effectivity,
+    burnt and fp_util.key("item", burnt.name, quality) or nil)
+  return next(flow) and flow or nil
+end
+
+--- What a machine's burner takes (and leaves burnt) a second while it works; nil without a
+--- burner, or with nothing in it to tell what it burns (runtime).
+local function entity_fuel(entity)
+  local burner = entity.burner
+  if not burner then return nil end
+  local name, quality = burning_item(burner)
+  return prototype_fuel(entity.prototype, entity.quality, entity.consumption_bonus, name, quality)
+end
+
+local function with_fuel(flow, fuel)
+  for k, v in pairs(fuel or {}) do add(flow, k, v) end
+  return flow
+end
+
+--- Items a machine's burner can take, by name (runtime).
+function scanner.fuels_for(machine_proto)
+  local burner = machine_proto and machine_proto.burner_prototype
+  if not burner then return {} end
+  local out = {}
+  for name, item in pairs(prototypes.item) do
+    if (item.fuel_value or 0) > 0 and not item.hidden then
+      for _, cat in ipairs(item.fuel_categories or { item.fuel_category }) do
+        if burner.fuel_categories[cat] then
+          out[#out + 1] = name
+          break
+        end
+      end
+    end
+  end
+  table.sort(out)
+  return out
+end
+
 local function crafter_entry(entity, force)
   -- the recipe and its tier; an idle furnace or recycler its last one (the tier of its input)
   local recipe, rq = entity.get_recipe()
@@ -387,6 +485,7 @@ local function crafter_entry(entity, force)
   if allowed and allowed.quality == false then chance = 0 end
   local cps = entity.crafting_speed / recipe.energy
   local prod = math.min(entity.productivity_bonus + recipe.productivity_bonus, recipe.prototype.maximum_productivity)
+  local fuel = entity_fuel(entity)
   return {
     kind = "recipe",
     recipe = recipe.name,
@@ -394,7 +493,8 @@ local function crafter_entry(entity, force)
     recipe_quality = rq,
     machine_quality = mq,
     quality_chance = chance,
-    flow = scanner.recipe_flow(recipe.ingredients, recipe.products, cps, prod, scanner.quality_opts(recipe.prototype, rq, chance, force)),
+    flow = with_fuel(scanner.recipe_flow(recipe.ingredients, recipe.products, cps, prod, scanner.quality_opts(recipe.prototype, rq, chance, force)), fuel),
+    fuel = fuel,
     speed = entity.crafting_speed,
     productivity = prod,
     -- the machine's own: research comes on top when the line is worked out again
@@ -448,13 +548,15 @@ local function drill_entry(entity, force)
   if target and target.valid and by_name[target.name] then main = target.name end
   local speed = proto.mining_speed * (1 + entity.speed_bonus)
   local chance = quality_chance(entity)
+  local fuel = entity_fuel(entity)
   return {
     kind = "mining",
     resource = main,
     machine = entity.name,
     machine_quality = tier_name(entity.quality),
     quality_chance = chance,
-    flow = scanner.mining_flow(resources, speed, entity.productivity_bonus, scanner.rolls(chance, force)),
+    flow = with_fuel(scanner.mining_flow(resources, speed, entity.productivity_bonus, scanner.rolls(chance, force)), fuel),
+    fuel = fuel,
     speed = speed,
     productivity = entity.productivity_bonus,
     -- without mining research (it is in productivity_bonus), and the flow at no productivity
@@ -481,10 +583,84 @@ local function pump_entry(entity)
   }
 end
 
+--- The item a machine's burner burns (runtime); nil without a burner or with it empty.
+function scanner.burning(entity)
+  local burner = entity.burner
+  if not burner then return nil end
+  return (burning_item(burner))
+end
+
+--- Agricultural towers, by name (runtime).
+function scanner.towers()
+  local out = {}
+  for name, p in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "agricultural-tower" } })) do
+    if not p.hidden then out[#out + 1] = name end
+  end
+  table.sort(out)
+  return out
+end
+
+--- The plants a tower has room for: the squares of its grid in reach, less its own (runtime).
+function scanner.tower_plants(tower_proto)
+  local side = 2 * math.floor(tower_proto.agricultural_tower_radius or 0) + 1
+  return math.max(0, side * side - 1)
+end
+
+--- The seed of each plant, by the plant's name (runtime).
+local function seeds_by_plant()
+  local out = {}
+  for name, item in pairs(prototypes.item) do
+    local plant = item.plant_result
+    if plant and (out[plant.name] == nil or name < out[plant.name]) then out[plant.name] = name end
+  end
+  return out
+end
+
+--- A plant as scanner.plant_flow takes it (runtime).
+--- @param n number how many of it
+function scanner.plant_data(proto, n, seeds)
+  return { products = proto.mineable_properties and proto.mineable_properties.products or {}, growth_ticks = proto.growth_ticks,
+    seed = (seeds or seeds_by_plant())[proto.name], n = n }
+end
+
+local function position_key(entity)
+  return entity.position.x .. "," .. entity.position.y
+end
+
+--- @param shared table? { [plant position] = towers of the capture that have it }: a plant
+---   several towers have registered counts once between them
+local function tower_entry(entity, shared)
+  local by_name, names, seeds = {}, {}, nil
+  for _, plant in ipairs(entity.owned_plants or {}) do
+    if plant.valid then
+      local data = by_name[plant.name]
+      if not data then
+        seeds = seeds or seeds_by_plant()
+        data = scanner.plant_data(plant.prototype, 0, seeds)
+        by_name[plant.name] = data
+        names[#names + 1] = plant.name
+      end
+      data.n = data.n + 1 / (shared and shared[position_key(plant)] or 1)
+    end
+  end
+  local mq = tier_name(entity.quality)
+  if #names == 0 then return { kind = "plant", machine = entity.name, idle = true, machine_quality = mq } end
+  table.sort(names)
+  local plants, main, main_n, total = {}, nil, -1, 0
+  for _, name in ipairs(names) do
+    local data = by_name[name]
+    plants[#plants + 1] = data
+    total = total + data.n
+    if data.n > main_n then main, main_n = name, data.n end
+  end
+  return { kind = "plant", resource = main, machine = entity.name, machine_quality = mq, flow = scanner.plant_flow(plants), plants = total }
+end
+
 --- Per-entity entry for a production entity, or nil for other types.
-function scanner.entity_entry(entity, force)
+function scanner.entity_entry(entity, force, shared)
   if not (entity and entity.valid) then return nil end
   local t = entity.type
+  if t == "agricultural-tower" then return tower_entry(entity, shared) end
   if t == "assembling-machine" or t == "furnace" or t == "rocket-silo" then return crafter_entry(entity, force) end
   if t == "mining-drill" then return drill_entry(entity, force) end
   if t == "offshore-pump" then return pump_entry(entity) end
@@ -496,12 +672,7 @@ local function generator_fuel(entity)
   local keys = {}
   local burner = entity.burner
   if burner then
-    local burning = burner.currently_burning
-    local name = burning and recipe_name(burning.name)
-    if not name and burner.inventory then
-      local contents = burner.inventory.get_contents()
-      name = contents[1] and contents[1].name
-    end
+    local name = burning_item(burner)
     if name then keys[#keys + 1] = fp_util.key("item", name) end
   end
   if entity.type == "generator" or (entity.type == "boiler" and not burner) then
@@ -515,10 +686,23 @@ end
 --- @return table { lines, idle = number of idle machines, generators = { [item_key] = true } , production = number }
 function scanner.scan_entities(entities, force)
   local entries, generators, production = {}, {}, 0
+  -- a plant can be registered in several towers: how many of these have each
+  local shared
+  for _, entity in ipairs(entities) do
+    if entity.valid and entity.type == "agricultural-tower" then
+      shared = shared or {}
+      for _, plant in ipairs(entity.owned_plants or {}) do
+        if plant.valid then
+          local key = position_key(plant)
+          shared[key] = (shared[key] or 0) + 1
+        end
+      end
+    end
+  end
   for _, entity in ipairs(entities) do
     if entity.valid then
       if production_type[entity.type] then
-        local e = scanner.entity_entry(entity, force)
+        local e = scanner.entity_entry(entity, force, shared)
         if e then
           entries[#entries + 1] = e
           production = production + 1
@@ -598,7 +782,7 @@ function scanner.line_flow(line, force)
       if not v.speed then return nil end -- a crafter's variant needs its speed
       local prod = math.min(v.productivity + research, proto.maximum_productivity or math.huge)
       local quality = scanner.quality_opts(proto, line.recipe_quality, v.quality_chance or 0, force)
-      add_flow(scanner.recipe_flow(ingredients, products, v.speed / energy, prod, quality), v.n)
+      add_flow(with_fuel(scanner.recipe_flow(ingredients, products, v.speed / energy, prod, quality), v.fuel), v.n)
     end
   elseif line.kind == "mining" then
     local drill = line.machine and prototypes.entity[line.machine]
@@ -621,7 +805,7 @@ function scanner.line_flow(line, force)
           flow[key] = (flow[key] or 0) + x
         end
       end
-      add_flow(flow, v.n)
+      add_flow(with_fuel(flow, v.fuel), v.n)
     end
   else
     return nil
@@ -658,8 +842,10 @@ function scanner.config_flow(recipe_name, config, force)
   if not (recipe and machine and machine.crafting_categories) then return nil end
   local research = scanner.research_productivity_pct(force, recipe_name)
   local totals = modules.totals(machine, recipe, modules.dialog_config(config), research)
-  return scanner.manual_recipe_flow(recipe, machine, totals.speed, totals.prod,
+  local flow = scanner.manual_recipe_flow(recipe, machine, totals.speed, totals.prod,
     { machine_quality = config.machine_quality, recipe_quality = config.recipe_quality, chance = totals.quality, force = force })
+  -- a machine with a burner: the fuel chosen for it
+  return with_fuel(flow, prototype_fuel(machine, modules.known_quality(config.machine_quality), totals.consumption, config.fuel, nil))
 end
 
 --- Machines that can craft a recipe (runtime), sorted by crafting speed then name.

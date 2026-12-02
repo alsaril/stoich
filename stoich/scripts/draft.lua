@@ -423,6 +423,7 @@ function draft.apply_rescan(f, scan)
           line.flow = new.flow
           -- what it is worked out from: research follows the machines as they are now
           line.variants = new.variants
+          line.plants = new.plants
           line.recipe_quality = new.recipe_quality
           line.machine_quality = new.machine_quality
           line.missing = nil

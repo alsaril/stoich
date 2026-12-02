@@ -68,6 +68,49 @@ t.test("scanner: drill over mixed ores splits by tiles", function()
   t.near(flow["item/copper-ore"], 0.125)
 end)
 
+t.test("scanner: a burner's fuel: energy over the fuel's value and the burner's effectivity", function()
+  -- a biochamber: 500 kW on nutrients of 2 MJ (0.25/s, as measured in the game)
+  t.near(scanner.fuel_flow(500000, "item/nutrients", 2e6, 1)["item/nutrients"], -0.25)
+  -- half as effective: twice the fuel; what burns leaves its result
+  local flow = scanner.fuel_flow(90000, "item/fuel-cell", 9e6, 0.5, "item/used-cell")
+  t.near(flow["item/fuel-cell"], -0.02)
+  t.near(flow["item/used-cell"], 0.02)
+  t.eq(next(scanner.fuel_flow(90000, "item/stone", 0, 1)), nil, "not a fuel")
+  t.eq(next(scanner.fuel_flow(0, "item/coal", 4e6, 1)), nil, "no energy use")
+end)
+
+t.test("scanner: an agricultural tower: each plant its harvest and a seed a growth time", function()
+  local yumako = { products = { { type = "item", name = "yumako", amount = 50 } }, growth_ticks = 18000, seed = "yumako-seed", n = 48 }
+  local flow = scanner.plant_flow({ yumako })
+  t.near(flow["item/yumako"], 48 * 50 / 300)
+  t.near(flow["item/yumako-seed"], -48 / 300)
+  -- two kinds under one tower; a plant without a seed item takes none
+  local tree = { products = { { type = "item", name = "wood", amount = 4 } }, growth_ticks = 36000, n = 6 }
+  flow = scanner.plant_flow({ yumako, tree })
+  t.near(flow["item/wood"], 6 * 4 / 600)
+  t.near(flow["item/yumako"], 8)
+  t.eq(next(scanner.plant_flow({ { products = {}, growth_ticks = 0, n = 3 } })), nil, "a plant that never grows gives nothing")
+end)
+
+t.test("scanner: machines of one line on different fuels are variants; the line is their average", function()
+  local function furnace(fuel, rate)
+    return { kind = "recipe", recipe = "iron-plate", machine = "stone-furnace", speed = 1, productivity = 0, own_productivity = 0,
+      flow = { ["item/iron-plate"] = 0.3125, [fuel] = rate }, fuel = { [fuel] = rate } }
+  end
+  local lines = scanner.group({ furnace("item/coal", -0.02), furnace("item/coal", -0.02), furnace("item/wood", -0.04),
+    { kind = "recipe", recipe = "iron-plate", machine = "stone-furnace", speed = 1, productivity = 0, own_productivity = 0, flow = { ["item/iron-plate"] = 0.3125 } } })
+  t.eq(#lines, 1)
+  t.near(lines[1].flow["item/coal"], -0.01)
+  t.near(lines[1].flow["item/wood"], -0.01)
+  t.eq(#lines[1].variants, 3, "coal, wood, and one with an empty burner")
+  local n = 0
+  for _, v in ipairs(lines[1].variants) do
+    n = n + v.n
+    if v.n == 2 then t.near(v.fuel["item/coal"], -0.02) end
+  end
+  t.eq(n, 4)
+end)
+
 t.test("scanner: offshore pump", function()
   local flow = scanner.pump_flow("water", 20)
   t.near(flow["fluid/water"], 1200)

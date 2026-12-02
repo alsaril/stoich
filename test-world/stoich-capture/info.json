@@ -1,0 +1,9 @@
+{
+  "name": "stoich-capture",
+  "version": "0.0.1",
+  "title": "Stoich capture check",
+  "author": "test",
+  "description": "Builds machines in the game, without a player (headless), and compares what Stoich's capture reads of them with what they did. Writes script-output/stoich-capture (test only).",
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1", "space-age", "stoich"]
+}
