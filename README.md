@@ -41,8 +41,10 @@ own plan. Plans are stored in the save and shared live by every player in multip
   was captured there. Plans don't interact; what moves between planets is an import on one
   and a sink on the other. Saves from before 0.4 keep their plan on Nauvis.
 - **Recipes without a build.** New recipe makes a factory of one recipe on a machine, with
-  its modules and beacons (of any quality), worked out as the game does: a recycler for one
-  item, say, picked by the item. **Copy from a machine** takes the modules and beacons of a
+  its modules and beacons (of any quality) and the fuel its burner takes, worked out as the
+  game does: a recycler for one item, say, picked by the item. An item that grows is a line
+  of agricultural towers with their plants; an item that comes of another spoiling is a line
+  of chests. **Copy from a machine** takes the modules and beacons of a
   machine on the map. Recipe quality **Every quality** makes one per unlocked quality at
   once (recyclers take whatever quality comes).
 - **Quality** (Space Age). Each quality of an item is an item of its own: a rare recipe
@@ -105,6 +107,7 @@ on the shortcut bar).
      rocket launches, flare stacks), and the pencil on a line to override its flow. Add
      recipe picks a recipe by item (its recycling first) or directly, on a machine with
      its module slots and beacons; the dialog shows the resulting speed and productivity.
+     A machine with a burner has a **Fuel** to pick, which becomes an input of the line.
    - **New recipe** in the plan makes a factory of one such recipe without building
      anything: a recycler for copper cable, say. One copy is that many machines.
    - **Recapture area** hides the windows while you drag the new area (Q cancels).
@@ -131,6 +134,43 @@ on the shortcut bar).
 
 Esc or E closes the open window: the editor (asking first if there are unsaved changes),
 statistics or a split go back to the plan, then the plan itself closes.
+
+### Gleba: items that spoil
+
+Nothing here shows in a plan that has no item that spoils.
+
+1. **Capture as usual.** An agricultural tower becomes a line with the plants it has now
+   (seeds in, harvest out); a biochamber's line takes the nutrients it burns. A block that
+   both makes and burns nutrients won't balance until you tick **External** on them: what
+   it burns and what it sends out are one item.
+2. **Held (s) and Fresh**, in the editor's item lists, for each item that spoils.
+   - **Held** is the seconds the item waits in this factory: on belts, in chests and
+     machines. A capture fills it in from the stacks it finds (read it again with **Rescan
+     area**); for a factory made by New recipe it is empty, which means no wait: type it.
+   - **Fresh** is how fresh the item is where this factory uses it, or as it leaves. Its
+     tooltip lists what cost it, in points ("yumako mash waits 25 s", "the craft of
+     nutrients takes 1 s"), and what the capture read at the machines.
+   - A **+** next to Fresh means the capture found the item less fresh at the machines than
+     the plan makes it: time before this factory that no capture saw (a long belt from the
+     farm). Click it to add those seconds to Held.
+3. **Without building.** In Add recipe or New recipe, pick the item: next to its recipes
+   the list has **(grown)** for its plant (towers, plants per tower) and **spoils** for an
+   item left to turn into it (iron bacteria into ore: the count is the chests it takes).
+4. **What is left over.** The fix for a surplus of an item that spoils reads **Let it
+   spoil**: its row in the Void then makes its spoil result, and the spoilage needs a use
+   (nutrients from spoilage) or a row of its own. Tick **Burnt** on the row for an item you
+   destroy instead (a heating tower): nothing is left of it. An item that hatches (eggs)
+   has a warning on its row: burn it.
+5. **Science.** A sink's row of a science pack that spoils has **Research** ticked: the
+   rate is research, not packs, and the plan makes the packs the labs will use up at the
+   freshness they arrive with (the row shows it: "81% fresh: × 1.235"). Untick it when the
+   packs leave for somewhere else.
+6. **Between planets.** Type the seconds in **On the way (s)** on a sink's row (the rocket,
+   the platform, the train to the labs); the row shows how fresh the item arrives. On the
+   other planet's plan, type that number in **Arrives at (%)** on the Import's row.
+7. **Held longer than it keeps.** A problem row names the item, the factory and the seconds
+   over ("Yumako mash spoils before it is used in Mash and nutrients"); **Open** goes to
+   that factory. Statistics shows each item's freshness as its makers send it out.
 
 The title bar holds the surface selector, the settings button (rate unit, who can edit, the
 highest belt to plan with, one-lane planning) and the edit log (the clock). The icons at
