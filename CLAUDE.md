@@ -3,8 +3,10 @@
 Factorio 2.1 mod in `stoich/`. The README describes what it does (the original spec is in
 git history). `test-world/` is the in-game test kit (tracked; its README explains it;
 output and `local.env` are ignored). `docs/solver.md` explains how a plan is balanced
-(equations, the linear program, the diagnosis) and why. Local, untracked: `ROADMAP.md` (what's left),
-`calculator.zip` (the old Kotlin tool).
+(equations, the linear program, the diagnosis) and why. `ROADMAP.md` is what's left; the
+detail behind it is in `docs/`: `review-0.5.2.md` (bugs, speed, architecture), `plan-*.md`
+(a plan per feature, each with what was checked). Local, untracked: `calculator.zip` (the old
+Kotlin tool).
 
 ## Layout
 
@@ -29,8 +31,8 @@ output and `local.env` are ignored). `docs/solver.md` explains how a plan is bal
 ## Rules that matter
 
 - Run `cd stoich && lua tests/run.lua` after every change; keep it green.
-  Tests run on Lua 5.5 but the game uses 5.2: no `//`, bitwise ops, `utf8`, integer
-  division, or assignment to loop variables.
+  The tests run on whatever `lua` is installed (5.5 or 5.2) but the game uses 5.2: no `//`,
+  bitwise ops, `utf8`, integer division, or assignment to loop variables.
 - Factorio API methods are called with a dot (`element.add{}`), never a colon.
 - Determinism: all state in `storage`; nothing written in `on_load`; sorted iteration
   where order matters; no randomness/os/io. Check `.valid` before using elements/entities.
@@ -59,6 +61,15 @@ output and `local.env` are ignored). `docs/solver.md` explains how a plan is bal
   profile; it closes the game it started. Never kill a factorio process without checking
   its command line is the test instance. Krastorio 2 and Space Age don't go together:
   each mode enables its own mod set. Delete `dump` output after use (the user's save data).
+- `test-world/run_headless.sh` runs checks that need no player in the headless server (a
+  free download with Space Age's data; no display needed), in its own data folder
+  (`test-world/.headless`). On a machine without the full game it is the only in-game check:
+  game mechanics, prototype data, that the mod loads. A check is a mod with `on_tick` steps
+  that writes a report to `script-output` (`stoich-mechanics` is the example).
+- What the game's data and API say wins over the docs and the wiki: measure it in a test mod
+  (2.1 examples: a recipe has `categories`, not `category`; `LuaEntity.active` is read-only,
+  set `disabled_by_script`; `get_max_energy_usage()` is per tick; Space Age needs `quality`,
+  `elevated-rails` and `recycler` on).
 - Look at the screenshots after GUI changes (`test-world/screenshots/`, 3840 px wide;
   crop with `sips -c H W --cropOffset Y X` to read small text).
 
@@ -67,7 +78,7 @@ output and `local.env` are ignored). `docs/solver.md` explains how a plan is bal
 - Commit messages end with the Co-Authored-By line; push only when asked.
 - Before a release, check the docs match the code: `README.md` (features, limits),
   `stoich/changelog.txt` (entries and date), `docs/solver.md`, `test-world/README.md`,
-  this file (layout, rules) and the local `ROADMAP.md` (drop what is done, add what came up).
+  this file (layout, rules) and `ROADMAP.md` (drop what is done, add what came up).
 - A huge feature (several phases or many commits) is worked on a branch of its own, never
   on `main`; for the release it is squash-merged into `main` as one commit (when the user
   says so).

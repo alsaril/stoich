@@ -1,7 +1,24 @@
-# Roadmap (local, not in git)
+# Roadmap
 
 What is still worth doing, from the original spec and the old next-steps notes (both
-retired 2026-11-13; the spec is in git history). The state of the mod is in the README.
+retired 2026-11-13; the spec is in git history) and the 0.5.2 review. The state of the mod is
+in the README; the detail behind an entry is in `docs/`.
+
+## Bugs (`docs/review-0.5.2.md`)
+
+Found by reading and by repro scripts, none fixed yet. Each has its fix in the review.
+
+- **A typed or imported number can be infinite** (6): 400 digits in a field, or `1e300` in a
+  string, and the plan reads EXACT with `inf` and `nan` counts. Bound every number.
+- **Strings:** importing can add a second split on an item (1); a split's import share is lost
+  (2).
+- **Find a fix** runs for anyone and without a budget (3).
+- **Deleting a void or import** leaves its shares in the splits (4).
+- **The diagnosis:** alternatives are searched under an earlier alternative's bans (7); an
+  answer in hand is dropped when the budget ends while the rules are applied (8); "Remove
+  split" may name a split that isn't in the way (5, not reproduced).
+- Smaller: a renamed plan's pending entry, unnormalised keys in `exchange`, a captive biter
+  spawner (an assembling machine with a burner: its eggs come from nothing today).
 
 ## Would really help
 
@@ -9,6 +26,13 @@ retired 2026-11-13; the spec is in git history). The state of the mod is in the 
    furnaces, rocket silos, mining drills and offshore pumps (`scanner.PRODUCTION_TYPES`);
    agricultural towers and asteroid collectors are skipped, so those bases need custom
    lines. Spoilage isn't modelled either.
+   - Gleba has two plans: `docs/plan-gleba-spoilage.md` (the first) and
+     `docs/plan-gleba-freshness.md` (time held in, freshness out; it replaces the first one's
+     phases 2-6 and says why). **To decide: which.**
+   - Phase 0 of both is done: the game's mechanics are measured (`run_headless.sh mechanics`;
+     the results are in the first plan, "Checked in the game").
+   - Next, the same in both: burner fuel of crafting machines (biochambers, stone furnaces,
+     the captive spawner) and agricultural towers.
 2. **Why is it left over.** A surplus fix (and a void's rate) should name its maker and what
    that maker runs for: "Holmium ore: 4/min left over (scrap's copies are set by circuits)"
    (`plan.binding` has it; `docs/solver.md`, "Explaining results").
@@ -30,12 +54,23 @@ retired 2026-11-13; the spec is in git history). The state of the mod is in the 
   scratch. Starting from the previous answer's basis (the same columns, one more banned)
   usually needs a few pivots instead of hundreds. Biggest win left; not measured yet. In
   0.5.2 a can't-balance change on "at fulgora" takes 0.12-0.48 s in the game (budget 10M
-  operations, ~47 ns each).
+  operations, ~47 ns each). One balance of a plan that can't solves 13 to 30 programs
+  (`docs/review-0.5.2.md`, "Performance: where the work goes").
 - **Spread the work over ticks** if a pause remains after that: a resumable simplex (state
   in a table, a slice per tick; Factorio has no coroutines), the plan showing "working out"
   meanwhile. Deterministic, so fine for multiplayer; answers come a moment later.
 - Not possible: a solver in the game's C++ (the API has none; `helpers.evaluate_expression`
   only evaluates one formula), or combinators (32-bit integers, one operation per tick).
+
+## Solver
+
+- **Stages instead of weights** (`docs/plan-lexicographic-lp.md`): the program's costs
+  (`FIX_COSTS`: an import is 1000 voids) fail when rates differ by more than the weights:
+  20 000 steam/s voided costs more than 1 science/s imported, so the plan asks to import the
+  science. Solving in order (imports of what the plan is for, then of what it makes, then of
+  the rest, then voids, then copies) has no such limit. Built as a prototype and checked
+  (the plan's "Checked"): the case is fixed, no snapshot changes, the same cost. To do: the
+  real change with its tests, and the timings in the game.
 
 ## Good ideas, lower priority
 
