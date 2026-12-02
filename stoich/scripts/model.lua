@@ -5,7 +5,7 @@ local fp_util = require("scripts.util")
 
 local model = {}
 
-model.SCHEMA = 4
+model.SCHEMA = 5
 model.LOG_SIZE = 50
 -- One plan per surface, keyed by the surface's name. The plan a player looks at
 -- before choosing one, and where saves from before plans per surface went.
@@ -33,7 +33,7 @@ end
 
 --- Only what a sink row is made of (the editor works out what its picker shows).
 function model.clean_sink_row(row)
-  return { key = row.key, rate = row.rate, fluid = row.fluid or nil, quality = row.quality }
+  return { key = row.key, rate = row.rate, fluid = row.fluid or nil, quality = row.quality, burnt = row.burnt or nil }
 end
 
 local function migrate_to_2()
@@ -78,6 +78,24 @@ end
 -- Schema 4 (one void and one import per plan) is merged by draft.merge_boundaries,
 -- which needs the plan balance: control.lua runs it after migrate().
 
+local function migrate_to_5()
+  -- a void's item that spoils now leaves its spoil result, unless its row is marked burnt:
+  -- the rows there were take all of it, as they did
+  for _, p in pairs(storage.plans) do
+    for _, f in pairs(p.factories) do
+      if f.kind == "void" then
+        for _, row in ipairs(f.sink_items or {}) do row.burnt = true end
+      end
+    end
+  end
+  for _, state in pairs(storage.players) do
+    local f = state.draft and state.draft.factory
+    if f and f.kind == "void" then
+      for _, row in ipairs(f.sink_items or {}) do row.burnt = true end
+    end
+  end
+end
+
 --- Bring older storage up to date. Called from on_configuration_changed.
 function model.migrate()
   if not storage.schema then
@@ -85,6 +103,7 @@ function model.migrate()
   end
   if storage.schema < 2 then migrate_to_2() end
   if storage.schema < 3 then migrate_to_3() end
+  if storage.schema < 5 then migrate_to_5() end
   storage.pending = storage.pending or {}
   storage.schema = model.SCHEMA
 end
@@ -398,6 +417,9 @@ local function line_problems(line)
     if line.machine and not prototypes.entity[line.machine] then problems[#problems + 1] = "machine " .. line.machine end
     if line.kind == "mining" and line.resource and not prototypes.entity[line.resource] then
       problems[#problems + 1] = "resource " .. line.resource
+    end
+    if line.kind == "spoil" and line.resource and not prototypes.item[line.resource] then
+      problems[#problems + 1] = "item " .. line.resource
     end
     if line.kind == "plant" and line.resource and not prototypes.entity[line.resource] then
       problems[#problems + 1] = "plant " .. line.resource

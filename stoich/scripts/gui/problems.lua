@@ -5,6 +5,7 @@ local common = require("scripts.gui.common")
 local scopes = require("scripts.gui.scopes")
 local solver = require("scripts.solver")
 local fp_util = require("scripts.util")
+local spoilage = require("scripts.spoilage")
 
 local L = common.L
 local handlers = common.handlers
@@ -46,6 +47,16 @@ end
 --- The four cells of an item's problem in the problems table: icon | problem | actions |
 --- alternatives, so the buttons and the alternatives line up across rows.
 --- @return LuaGuiElement icon, LuaGuiElement actions, LuaGuiElement alternatives (flows)
+--- The button that sends a surplus to the plan's void: an item that spoils is left to spoil
+--- there (its spoil result then needs a use or a void of its own).
+local function void_button(button, keys, many, these)
+  if spoilage.result(keys[1]) then
+    button(many and "spoil-all" or "spoil-it", "spoil-it-tooltip", "problem_boundary", "void", these)
+  else
+    button(many and "void-all" or "void-it", many and "void-all-tooltip" or "void-it-tooltip", "problem_boundary", "void", these)
+  end
+end
+
 local function item_cells(t, mode, keys, text, tooltip)
   local icon = t.add({ type = "flow", direction = "horizontal" })
   icon.style.vertical_align = "center"
@@ -193,7 +204,7 @@ local function conflict_row(t, player, mode, ctx, entry)
     -- the plan is closed but for its voids and imports: a surplus goes to a void or a
     -- sink, a missing item comes from an import; several tiers go in one row
     if reason == "no_consumer" then
-      button(many and "void-all" or "void-it", many and "void-all-tooltip" or "void-it-tooltip", "problem_boundary", "void")
+      void_button(button, keys, many)
       if not many then button("add-sink", "add-sink-tooltip-plan", "problem_sink") end
     elseif reason == "no_producer" then
       button(many and "import-all" or "import-it", many and "import-all-tooltip" or "import-it-tooltip", "problem_boundary", "import")
@@ -267,12 +278,12 @@ local function fix_row(t, player, mode, ctx, fix)
       tags = { fp = action, mode = mode, item = these[1], keys = these, kind = kind } })
   end
   if mixed then
-    button(#surplus > 1 and "void-all" or "void-it", #surplus > 1 and "void-all-tooltip" or "void-it-tooltip", "problem_boundary", "void", surplus)
+    void_button(button, surplus, #surplus > 1, surplus)
     button(#short > 1 and "import-all" or "import-it", #short > 1 and "import-all-tooltip" or "import-it-tooltip", "problem_boundary", "import", short)
     return
   end
   if fix.rate == nil or fix.rate >= 0 then
-    button(many and "void-all" or "void-it", many and "void-all-tooltip" or "void-it-tooltip", "problem_boundary", "void", keys)
+    void_button(button, keys, many, keys)
     if fix.rate and not many then button("add-sink", "add-sink-tooltip-plan", "problem_sink", nil, keys) end
   end
   if fix.rate == nil or fix.rate < 0 then

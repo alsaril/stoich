@@ -56,6 +56,21 @@ function fake.reset(opts)
   return fake
 end
 
+--- Make an item spoil as the game's do: in `seconds` at normal quality (longer at a higher
+--- tier), into `result` (an item name; nil: into something that isn't an item).
+function fake.spoils(name, seconds, result)
+  local item = prototypes.item[name] or { name = name, localised_name = { "item-name." .. name } }
+  prototypes.item[name] = item
+  if result and not prototypes.item[result] then prototypes.item[result] = { name = result, localised_name = { "item-name." .. result } } end
+  item.get_spoil_ticks = function(q)
+    local level = q and prototypes.quality[q] and prototypes.quality[q].level or 0
+    return seconds * 60 * (1 + 0.3 * level)
+  end
+  item.spoil_result = result and prototypes.item[result] or nil
+  item.spoil_to_trigger_result = not result and {} or nil
+  return item
+end
+
 function fake.add_player(index, admin)
   game.players[index] = { index = index, name = "player" .. index, admin = admin or false, valid = true }
   return game.players[index]

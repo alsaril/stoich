@@ -4,6 +4,7 @@
 
 local fp_util = require("scripts.util")
 local modules = require("scripts.modules")
+local spoilage = require("scripts.spoilage")
 
 local scanner = {}
 
@@ -181,6 +182,16 @@ function scanner.plant_flow(plants)
     end
   end
   return flow
+end
+
+--- Flow of one chest of an item left to spoil: what it holds turns over once in the item's
+--- spoil time (items held = rate × spoil time), one of its spoil result for each.
+--- @param capacity number items a chest holds
+--- @param seconds number the item's spoil time
+function scanner.spoil_flow(item_key, result_key, capacity, seconds)
+  if not (item_key and result_key) or (capacity or 0) <= 0 or (seconds or 0) <= 0 then return {} end
+  local rate = capacity / seconds
+  return { [item_key] = -rate, [result_key] = rate }
 end
 
 --- Line grouping key: (kind, recipe or resource, machine), and the recipe's and the
@@ -758,13 +769,54 @@ end
 --- Overridden and custom lines are their flow; lines captured before 0.5 have no inputs.
 function scanner.has_inputs(line)
   if line.overridden or line.kind == "custom" or line.idle then return false end
-  return line.variants ~= nil or line.config ~= nil
+  -- (an item left to spoil: its spoil time and its chest, from the prototypes)
+  return line.variants ~= nil or line.config ~= nil or line.kind == "spoil"
+end
+
+--- Chests an item can be left to spoil in, the smallest first (runtime).
+--- @return string[] names, integer the largest plain chest's place in them (the default)
+function scanner.chests()
+  local out, slots = {}, {}
+  for name, p in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "container" }, { filter = "type", type = "logistic-container" } })) do
+    local n = not p.hidden and p.get_inventory_size and p.get_inventory_size(defines.inventory.chest) or 0
+    if n > 0 then
+      out[#out + 1] = name
+      slots[name] = n
+    end
+  end
+  table.sort(out, function(a, b)
+    if slots[a] ~= slots[b] then return slots[a] < slots[b] end
+    return a < b
+  end)
+  local default = #out > 0 and 1 or 0
+  for i, name in ipairs(out) do
+    if prototypes.entity[name].type == "container" then default = i end
+  end
+  return out, default
+end
+
+--- An item left to spoil in chests: what one chest holds, its spoil time and its result
+--- (runtime); nil when a prototype is gone or the item doesn't spoil into an item.
+--- @return table? { key, result, capacity, seconds, flow }
+function scanner.spoiling(item_name, quality, chest_name, chest_quality)
+  local item = item_name and prototypes.item[item_name]
+  local chest = chest_name and prototypes.entity[chest_name]
+  if not (item and chest and chest.get_inventory_size) then return nil end
+  local key = fp_util.key("item", item_name, modules.known_quality(quality))
+  local result, seconds = spoilage.result(key), spoilage.seconds(key)
+  if not result then return nil end
+  local capacity = (chest.get_inventory_size(defines.inventory.chest, modules.known_quality(chest_quality)) or 0) * (item.stack_size or 1)
+  return { key = key, result = result, capacity = capacity, seconds = seconds, flow = scanner.spoil_flow(key, result, capacity, seconds) }
 end
 
 --- A line captured or added by hand, worked out again from its inputs with the force's
 --- current research (runtime). nil when it has no inputs or its prototypes are gone.
 function scanner.line_flow(line, force)
   if not scanner.has_inputs(line) then return nil end
+  if line.kind == "spoil" then
+    local s = scanner.spoiling(line.resource, line.recipe_quality, line.machine, line.machine_quality)
+    return s and next(s.flow) and s.flow or nil
+  end
   if line.config then return scanner.config_flow(line.recipe, line.config, force) end
   local sum, n = {}, 0
   local function add_flow(flow, k)

@@ -236,6 +236,7 @@ function common.line_sprite(line)
   if line.kind == "recipe" and line.recipe then return valid_sprite("recipe/" .. line.recipe) end
   if (line.kind == "mining" or line.kind == "plant") and line.resource then return valid_sprite("entity/" .. line.resource) end
   if line.kind == "pump" and line.resource then return valid_sprite("fluid/" .. line.resource) end
+  if line.kind == "spoil" and line.resource then return valid_sprite("item/" .. line.resource) end
   return "utility/custom_tag_icon"
 end
 
@@ -256,6 +257,10 @@ function common.line_caption(line)
   if line.kind == "pump" and line.resource then
     local p = prototypes.fluid[line.resource]
     return p and p.localised_name or line.resource
+  end
+  if line.kind == "spoil" and line.resource then
+    local p = prototypes.item[line.resource]
+    return common.L("spoil-line", p and p.localised_name or line.resource)
   end
   return line.label or "custom"
 end

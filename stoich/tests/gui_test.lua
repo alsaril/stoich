@@ -2345,6 +2345,116 @@ t.test("gui: agricultural towers are captured with their plants, and added by ha
   t.eq(back.invalid[1], "plant yumako-tree")
 end)
 
+t.test("gui: a surplus that spoils is left to spoil in the void, or burnt; the plan shows what it leaves", function()
+  local p = boot()
+  custom_factory("fruit", { ["item/yumako"] = -1, ["item/yumako-mash"] = 2, ["item/iron-plate"] = 1 })
+  custom_factory("farm", { ["item/yumako"] = 1 })
+  custom_factory("eggs", { ["item/iron-plate"] = -1, ["item/pentapod-egg"] = 1, ["item/copper-plate"] = 1 })
+  add_sink(p, "copper-plate", 60)
+  go(p, "plan")
+  -- the mash is left over: the fix lets it spoil; the eggs hatch, so they are only voided
+  local fix = mock.find(win(p), "problem_boundary", { item = "item/yumako-mash", kind = "void" })
+  t.eq(fix.caption[1], "stoich.spoil-it")
+  t.eq(mock.find(win(p), "problem_boundary", { item = "item/pentapod-egg", kind = "void" }).caption[1], "stoich.void-it")
+  mock.click(p, fix)
+  click(p, "problem_boundary", { item = "item/pentapod-egg", kind = "void" })
+  -- now there is spoilage: a plain void for that
+  local r = storage.plans.nauvis.result
+  t.eq(r.status, "CONFLICT")
+  fix = mock.find(win(p), "problem_boundary", { item = "item/spoilage", kind = "void" })
+  t.eq(fix.caption[1], "stoich.void-it")
+  mock.click(p, fix)
+  r = storage.plans.nauvis.result
+  t.eq(r.status, "EXACT")
+  local void = require("scripts.draft").boundary_of("nauvis", "void")
+  t.near(require("scripts.plan").boundary_results(void, r)["item/spoilage"], 2, 1e-9)
+  -- statistics: the void is where the spoilage comes from, and where it goes
+  go(p, "stats")
+  click(p, "items_toggle", { item = "item/spoilage" })
+  t.eq(#mock.find_all(scr(p), "items_open", { id = void.id }) >= 1, true)
+  mock.press_esc(p)
+  -- the void's editor: a Burnt box on the row that spoils, a warning on the one that hatches
+  click(p, "fac_boundary", { kind = "void" })
+  local boxes = mock.find_all(scr(p), "row_burnt")
+  t.eq(#boxes, 1, "only the mash spoils into an item")
+  t.eq(boxes[1].state, false)
+  t.truthy(mock.text(editor_win(p)):find("<stoich.row-burnt>", 1, true))
+  mock.check(p, boxes[1], true)
+  t.eq(draft_of(p).factory.sink_items[1].burnt, true)
+  mock.click(p, mock.named(scr(p), "stoich_save"))
+  r = storage.plans.nauvis.result
+  t.eq(r.status, "EXACT")
+  t.eq(next(require("scripts.plan").boundary_results(require("scripts.draft").boundary_of("nauvis", "void"), r)), nil, "burnt: no spoilage")
+  -- an import has no such box
+  click(p, "fac_boundary", { kind = "import" })
+  click(p, "row_add", { mode = "boundary" })
+  mock.pick(p, mock.find(scr(p), "row_signal", { mode = "boundary", i = 1 }), { type = "item", name = "yumako-mash" })
+  t.eq(mock.find(scr(p), "row_burnt"), nil)
+end)
+
+t.test("gui: an item left to spoil on purpose is a line of chests", function()
+  local p = boot({ quality = true })
+  open(p)
+  click(p, "fac_new_recipe")
+  -- iron ore lists what spoils into it; bacteria list their own spoiling
+  mock.pick(p, mock.find(dialog(p), "dlg_item"), "iron-ore")
+  local dlg = storage.players[1].dialog
+  t.eq(dlg.spoiling[1], "iron-bacteria")
+  local index
+  for i, c in ipairs(mock.find(dialog(p), "dlg_recipe_pick").items) do
+    if c[3] and c[3][1] == "stoich.spoil-line" then index = i end
+  end
+  t.truthy(index, "listed")
+  mock.select(p, mock.find(dialog(p), "dlg_recipe_pick"), index)
+  dlg = storage.players[1].dialog
+  t.eq(dlg.spoil, "iron-bacteria") t.eq(dlg.recipe, nil)
+  t.eq(dlg.machines[dlg.machine_index], "steel-chest", "the largest plain chest")
+  t.eq(mock.find(dialog(p), "dlg_module"), nil)
+  t.truthy(mock.text(dialog(p)):find("<stoich.spoil-result>", 1, true))
+  mock.type_text(p, mock.find(dialog(p), "dlg_num", { field = "count" }), "2")
+  click(p, "dlg_recipe_ok")
+  local d = draft_of(p)
+  local line = d.factory.lines[1]
+  t.eq(line.kind, "spoil") t.eq(line.resource, "iron-bacteria") t.eq(line.machine, "steel-chest") t.eq(line.count, 2)
+  -- 48 stacks of 50 turn over in 60 s
+  t.near(line.flow["item/iron-bacteria"], -40, 1e-9)
+  t.near(line.flow["item/iron-ore"], 40, 1e-9)
+  t.eq(d.factory.result.status, "EXACT")
+  t.truthy(mock.text(editor_win(p)):find("<stoich.spoil-line>", 1, true), "the line says what spoils")
+  mock.click(p, mock.named(scr(p), "stoich_save"))
+  -- in a block with what makes the bacteria: the count is the chests it takes
+  local f = model_of().new_factory("factory")
+  local grow = model_of().add_line(f, { kind = "custom", label = "cultivation", count = 1, flow = { ["item/iron-bacteria"] = 10 } })
+  local spoil = model_of().add_line(f, { kind = "spoil", resource = "iron-bacteria", machine = "steel-chest", count = 1,
+    flow = { ["item/iron-bacteria"] = -40, ["item/iron-ore"] = 40 }, manual = true })
+  f.anchors[grow.id], f.external["item/iron-ore"] = 3, true
+  local r = require("scripts.plan").balance_factory(f)
+  t.eq(r.status, "EXACT")
+  t.near(r.counts[spoil.id], 0.75, 1e-9, "30 bacteria a second fill three quarters of a chest")
+  t.near(r.net["item/iron-ore"], 30, 1e-9)
+  -- a rare one, in a wooden chest
+  click(p, "fac_new_recipe")
+  mock.pick(p, mock.find(dialog(p), "dlg_item"), "iron-bacteria")
+  dlg = storage.players[1].dialog
+  for i, c in ipairs(mock.find(dialog(p), "dlg_recipe_pick").items) do
+    if c[3] and c[3][1] == "stoich.spoil-line" then index = i end
+  end
+  mock.select(p, mock.find(dialog(p), "dlg_recipe_pick"), index)
+  mock.check(p, mock.find(dialog(p), "dlg_quality_toggle"), true)
+  mock.select(p, mock.find(dialog(p), "dlg_quality", { field = "recipe_quality" }), 3)
+  mock.select(p, mock.find(dialog(p), "dlg_machine"), 1)
+  click(p, "dlg_recipe_ok")
+  line = draft_of(p).factory.lines[1]
+  t.eq(line.recipe_quality, "rare") t.eq(line.machine, "wooden-chest")
+  t.near(line.flow["item/iron-ore|rare"], 16 * 50 / 96, 1e-9)
+  t.map_near(require("scripts.scanner").line_flow(line, mock.force), line.flow, 1e-9)
+  -- a game without the item: the line is invalid
+  local copy = require("scripts.util").deep_copy(draft_of(p).factory)
+  prototypes.item["iron-bacteria"] = nil
+  model_of().validate_factory(copy)
+  t.eq(copy.invalid[1], "item iron-bacteria")
+end)
+
 t.test("gui: suggested fixes list the imports first", function()
   local p = boot()
   -- a byproduct to void (coal: the search lists it first, by name) and an input nothing makes (cable)

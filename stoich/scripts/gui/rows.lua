@@ -13,7 +13,9 @@ local rows = {}
 
 --- targets[mode] = { rows(player) -> array, field = "rate"|"amount"|nil (no rate column),
 ---   changed(player, structural), allow_negative?, conditions(player) -> bool: a row can stand
----   for several tiers of its item (a comparator next to the picker) }
+---   for several tiers of its item (a comparator next to the picker),
+---   spoils(player, row) -> result key?, hatches?: a void's row of an item that spoils (a
+---   Burnt checkbox: nothing is left of it), or that hatches when it does (a warning) }
 --- The picker itself carries an item's quality, as the game's signal pickers do.
 rows.targets = {}
 
@@ -77,7 +79,13 @@ function rows.build(parent, player, mode, ctx, enabled, opts)
   local box = parent.add({ type = "flow", name = "stoich_rows_" .. mode, direction = "vertical" })
   local rated = target.field ~= nil
   local conditions = target.conditions and target.conditions(player) or false
-  local columns = 3 + (rated and 1 or 0) + (any_custom and 1 or 0) + (conditions and 1 or 0)
+  -- what each row's item spoils into, if anything
+  local spoils, hatches, any_spoils = {}, {}, false
+  for i, row in ipairs(list) do
+    if target.spoils and row.key then spoils[i], hatches[i] = target.spoils(player, row) end
+    if spoils[i] or hatches[i] then any_spoils = true end
+  end
+  local columns = 3 + (rated and 1 or 0) + (any_custom and 1 or 0) + (conditions and 1 or 0) + (any_spoils and 1 or 0)
   local t = box.add({ type = "table", name = "stoich_rows_table", column_count = columns })
   t.style.horizontal_spacing = 8
   if stretch then
@@ -93,6 +101,7 @@ function rows.build(parent, player, mode, ctx, enabled, opts)
   if conditions then t.add({ type = "label", caption = L("row-quality"), style = "bold_label", tooltip = L("row-quality-tooltip-condition") }) end
   if rated then t.add({ type = "label", caption = { "", L("row-rate"), " (", common.unit_suffix(ctx), ")" }, style = "bold_label" }) end
   if any_custom then t.add({ type = "label", caption = L("row-fluid"), style = "bold_label", tooltip = L("row-fluid-tooltip") }) end
+  if any_spoils then t.add({ type = "label", caption = L("row-burnt"), style = "bold_label", tooltip = L("row-burnt-head-tooltip") }) end
   t.add({ type = "empty-widget" })
   for i, row in ipairs(list) do
     local key = row.key
@@ -129,6 +138,24 @@ function rows.build(parent, player, mode, ctx, enabled, opts)
       if is_custom(key) then
         t.add({ type = "checkbox", state = row.fluid and true or false, enabled = enabled, tooltip = L("row-fluid-tooltip"),
           tags = { fp = "row_fluid", mode = mode, i = i } })
+      else
+        t.add({ type = "empty-widget" })
+      end
+    end
+    if any_spoils then
+      if spoils[i] then
+        -- left to spoil unless burnt: what it turns into shows next to the box
+        local cell = t.add({ type = "flow", direction = "horizontal" })
+        cell.style.vertical_align = "center"
+        cell.add({ type = "checkbox", state = row.burnt == true, enabled = enabled,
+          tooltip = L("row-burnt-tooltip", fp_util.rich(spoils[i]), fp_util.localised(spoils[i])), tags = { fp = "row_burnt", mode = mode, i = i } })
+        if not row.burnt then
+          cell.add({ type = "label", caption = { "", "→ ", fp_util.rich(spoils[i]) }, tooltip = L("row-spoils-tooltip", fp_util.localised(spoils[i])) })
+        end
+      elseif hatches[i] then
+        local warn = t.add({ type = "sprite", sprite = "utility/warning_icon", tooltip = L("row-hatches-tooltip") })
+        warn.style.size = 16
+        warn.style.stretch_image_to_widget_size = true
       else
         t.add({ type = "empty-widget" })
       end
@@ -219,6 +246,14 @@ handlers.row_fluid = function(player, element)
   if not row then return end
   row.fluid = element.state or nil
   target.changed(player, false)
+end
+
+-- A void's item that spoils: burnt (nothing left), or left to spoil (its result shows).
+handlers.row_burnt = function(player, element)
+  local row, target = row_of(player, element)
+  if not row then return end
+  row.burnt = element.state or nil
+  target.changed(player, true)
 end
 
 handlers.row_delete = function(player, element)

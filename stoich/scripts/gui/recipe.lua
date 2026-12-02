@@ -2,7 +2,8 @@
 -- From the editor (Add recipe) it becomes a line of the open factory; from the plan
 -- (New recipe) a factory of its own, one line (a recycler for copper cable, say).
 -- The recipe is picked by item (its recycling first) or directly. An item that grows (a
--- fruit, its seed) also lists its plant: a line of agricultural towers.
+-- fruit, its seed) also lists its plant: a line of agricultural towers. An item that spoils
+-- into another, or comes of one that does, lists the spoiling: a line of chests it is left in.
 
 local common = require("scripts.gui.common")
 local editor = require("scripts.gui.editor")
@@ -12,6 +13,7 @@ local plan = require("scripts.plan")
 local scanner = require("scripts.scanner")
 local modules = require("scripts.modules")
 local fp_util = require("scripts.util")
+local spoilage = require("scripts.spoilage")
 
 local L = common.L
 local handlers = common.handlers
@@ -84,25 +86,33 @@ function recipe_dialog.plants_for_item(item)
 end
 
 --- What the item's drop-down lists, in its order: the plants that give the item, its
---- recipes, the plants it is the seed of.
---- @return table[] { plant = name } or { recipe = name }
+--- recipes, the items that spoil into it, its own spoiling, the plants it is the seed of.
+--- @return table[] { plant = name }, { recipe = name } or { spoil = item name }
 local function choices_for(dlg)
   if dlg.recipes_for ~= dlg.item then
     dlg.recipes = recipe_dialog.recipes_for_item(dlg.item)
     local makes, uses = recipe_dialog.plants_for_item(dlg.item)
     dlg.grown = { makes = makes, uses = uses }
+    -- spoiling: of the items that turn into this one, then of this one
+    dlg.spoiling = {}
+    local key = fp_util.key("item", dlg.item)
+    if #scanner.chests() > 0 then
+      for _, k in ipairs(spoilage.sources(key)) do dlg.spoiling[#dlg.spoiling + 1] = select(2, fp_util.parse_key(k)) end
+      if spoilage.result(key) then dlg.spoiling[#dlg.spoiling + 1] = dlg.item end
+    end
     dlg.recipes_for = dlg.item
   end
   local out = {}
   for _, name in ipairs(dlg.grown.makes) do out[#out + 1] = { plant = name } end
   for _, name in ipairs(dlg.recipes) do out[#out + 1] = { recipe = name } end
+  for _, name in ipairs(dlg.spoiling) do out[#out + 1] = { spoil = name } end
   for _, name in ipairs(dlg.grown.uses) do out[#out + 1] = { plant = name } end
   return out
 end
 
 local function choose(dlg, choice)
-  dlg.recipe, dlg.plant = choice and choice.recipe or nil, choice and choice.plant or nil
-  dlg.machine_index = 1
+  dlg.recipe, dlg.plant, dlg.spoil = choice and choice.recipe or nil, choice and choice.plant or nil, choice and choice.spoil or nil
+  dlg.machine_index = choice and choice.spoil and select(2, scanner.chests()) or 1
   dlg.plants = nil
 end
 
@@ -255,6 +265,9 @@ function recipe_dialog.build(player, dlg)
         if c.plant then
           captions[i] = { "", "[entity=" .. c.plant .. "] ", L("recipe-grown", prototypes.entity[c.plant].localised_name) }
           if c.plant == dlg.plant then selected = i end
+        elseif c.spoil then
+          captions[i] = { "", "[item=" .. c.spoil .. "] ", L("spoil-line", prototypes.item[c.spoil].localised_name) }
+          if c.spoil == dlg.spoil then selected = i end
         else
           captions[i] = { "", "[recipe=" .. c.recipe .. "] ", prototypes.recipe[c.recipe].localised_name }
           if c.recipe == dlg.recipe then selected = i end
@@ -267,6 +280,7 @@ function recipe_dialog.build(player, dlg)
   end
 
   if dlg.plant and prototypes.entity[dlg.plant] then return recipe_dialog.build_plant(player, dlg, frame, body, t) end
+  if dlg.spoil and prototypes.item[dlg.spoil] then return recipe_dialog.build_spoil(player, dlg, frame, body, t, quality) end
   if quality then
     t.add({ type = "label", caption = L("recipe-quality"), tooltip = L("recipe-quality-tooltip") })
     -- or every quality: a line (a factory) each, the same machine, modules and beacons
@@ -370,6 +384,41 @@ function recipe_dialog.build_plant(player, dlg, frame, body, t)
   common.spacer(buttons)
   buttons.add({ type = "button", caption = L(dlg.target == "factory" and "create" or "add"), style = "confirm_button",
     enabled = tower ~= nil, tags = { fp = "dlg_recipe_ok" } })
+end
+
+--- What the dialog's item left to spoil comes to (scanner.spoiling), if a chest is chosen.
+local function chosen_spoiling(dlg)
+  local chest = dlg.spoil and dlg.machines and dlg.machines[dlg.machine_index or 1]
+  return chest and scanner.spoiling(dlg.spoil, dlg.recipe_quality, chest, dlg.machine_quality), chest
+end
+
+--- The rest of the dialog for an item left to spoil: the chest, how many chests.
+function recipe_dialog.build_spoil(player, dlg, frame, body, t, quality)
+  if quality then
+    t.add({ type = "label", caption = L("spoil-quality"), tooltip = L("spoil-quality-tooltip") })
+    common.quality_dropdown(t, player.force, dlg.recipe_quality, { fp = "dlg_quality", field = "recipe_quality" })
+  end
+  t.add({ type = "label", caption = L("chest"), tooltip = L("chest-tooltip") })
+  dlg.machines = scanner.chests()
+  local items = {}
+  for i, name in ipairs(dlg.machines) do items[i] = { "", "[entity=" .. name .. "] ", prototypes.entity[name].localised_name } end
+  if #items > 0 then dlg.machine_index = math.min(dlg.machine_index or 1, #items) end
+  local row = quality and t.add({ type = "flow", direction = "horizontal" }) or t
+  row.add({ type = "drop-down", items = items, selected_index = #items > 0 and dlg.machine_index or 0, tooltip = L("chest-tooltip"), tags = { fp = "dlg_machine" } })
+  if quality then common.quality_dropdown(row, player.force, dlg.machine_quality, { fp = "dlg_quality", field = "machine_quality" }) end
+  t.add({ type = "label", caption = L("count"), tooltip = L(dlg.target == "factory" and "recipe-count-tooltip" or "line-count-tooltip") })
+  common.number_field(t, dlg.count or 1, { fp = "dlg_num", field = "count" })
+  local s = chosen_spoiling(dlg)
+  local ctx = common.ctx(player)
+  local caption = s and L("spoil-result", fp_util.format_number(s.capacity), fp_util.format_count(s.seconds, 1),
+    fp_util.format_rate(s.capacity / s.seconds, ctx.unit, true), fp_util.rich(s.result)) or ""
+  local result = body.add({ type = "label", name = "stoich_module_result", caption = caption, style = "bold_label" })
+  result.style.single_line = false
+  local buttons = common.dialog_buttons(frame)
+  buttons.add({ type = "button", caption = L("cancel"), style = "back_button", tags = { fp = "dialog_close" } })
+  common.spacer(buttons)
+  buttons.add({ type = "button", caption = L(dlg.target == "factory" and "create" or "add"), style = "confirm_button",
+    enabled = s ~= nil, tags = { fp = "dlg_recipe_ok" } })
 end
 
 --- "Each tower: a harvest every 5 min".
@@ -490,7 +539,7 @@ handlers.dlg_num = { text = function(player, element)
   local v = fp_util.parse_number(element.text)
   if not (dlg and v) then return end
   dlg[element.tags.field] = v
-  if dlg.plant then return end
+  if dlg.plant or dlg.spoil then return end
   local frame = player.gui.screen.stoich_dialog
   local result = frame and common.find(frame, "stoich_module_result")
   if result then result.caption = result_caption(player, dlg) end
@@ -655,6 +704,22 @@ handlers.dlg_recipe_ok = function(player)
     f.name = fp_util.pretty_name(plant.name)
     f.icon = { type = "entity", name = plant.name }
     editor.open_factory(player, f, { translate_name = plant.localised_name })
+    return
+  end
+  if dlg.spoil then
+    if not shows_quality(player, dlg) then drop_qualities(dlg) end
+    local s, chest = chosen_spoiling(dlg)
+    if not s then return end
+    local count = math.max(0, dlg.count or 1)
+    local line = { kind = "spoil", resource = dlg.spoil, machine = chest, count = count, manual = true, flow = s.flow,
+      recipe_quality = modules.known_quality(dlg.recipe_quality), machine_quality = modules.known_quality(dlg.machine_quality) }
+    local target, item = dlg.target, prototypes.item[dlg.spoil]
+    common.close_dialog(player)
+    if target ~= "factory" then return editor.add_manual_line(player, line) end
+    local f = one_line_factory(line, count)
+    f.name = fp_util.pretty_name(dlg.spoil)
+    f.icon = { type = "item", name = dlg.spoil }
+    editor.open_factory(player, f, { translate_name = L("spoil-line", item.localised_name) })
     return
   end
   local recipe, machine = chosen(dlg)

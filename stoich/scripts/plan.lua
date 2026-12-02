@@ -6,6 +6,7 @@ local model = require("scripts.model")
 local fp_util = require("scripts.util")
 local conditions = require("scripts.conditions")
 local plan_lp = require("scripts.plan_lp")
+local spoilage = require("scripts.spoilage")
 
 local plan = {}
 
@@ -130,11 +131,20 @@ function plan.usable(f)
   return next(f.result.net) ~= nil
 end
 
+--- What a void's item turns into there: its spoil result (what is left over of an item that
+--- spoils, spoils), unless its row says it is burnt. nil: nothing is left of it.
+function plan.void_result(f, item)
+  if f.kind ~= "void" or conditions.row_burnt(f, item) then return nil end
+  return spoilage.result(item)
+end
+
 --- The plan as the solver sees it: one unit per usable factory or sink (flow per copy),
 --- one per item of a void or import (one item per second each), and the factories it
---- leaves out (invalid, not balanced, nothing in or out).
+--- leaves out (invalid, not balanced, nothing in or out). A void's unit of an item that
+--- spoils also makes its spoil result, one for one.
 --- @param override table? { [id] = factory } used instead of the saved ones (what-if balances)
---- @return table[] units { id, flow, count, factory, item? (void/import), sink? }, number[] excluded
+--- @return table[] units { id, flow, count, factory, item? (void/import), spoils? (the result
+---   key of a void's item left to spoil), sink? }, number[] excluded
 function plan.units(key, override)
   local p = model.plan(key)
   local units, excluded = {}, {}
@@ -147,6 +157,23 @@ function plan.units(key, override)
       for k in pairs(f.kind == "sink" and plan.sink_flow(f) or f.result.net) do present[k] = true end
     end
   end
+  -- ... and what the voids' items spoil into (a row "spoilage, any quality" takes those too)
+  for _ = 1, 3 do
+    local more = false
+    for _, id in ipairs(model.factory_ids(key)) do
+      local f = override and override[id] or p.factories[id]
+      if f.kind == "void" and plan.usable(f) then
+        for _, item in ipairs(conditions.boundary_items(f, present)) do
+          local result = plan.void_result(f, item)
+          if result and not present[result] then
+            present[result] = true
+            more = true
+          end
+        end
+      end
+    end
+    if not more then break end
+  end
   for _, id in ipairs(model.factory_ids(key)) do
     local f = override and override[id] or p.factories[id]
     if not plan.usable(f) then
@@ -154,7 +181,10 @@ function plan.units(key, override)
     elseif plan.is_boundary(f) then
       local sign = f.kind == "import" and 1 or -1
       for _, item in ipairs(conditions.boundary_items(f, present)) do
-        units[#units + 1] = { id = plan.unit_id(id, item), flow = { [item] = sign }, count = 0, factory = id, item = item,
+        local flow = { [item] = sign }
+        local result = plan.void_result(f, item)
+        if result then flow[result] = 1 end
+        units[#units + 1] = { id = plan.unit_id(id, item), flow = flow, count = 0, factory = id, item = item, spoils = result,
           condition = conditions.row_condition(f, item) }
       end
     else
@@ -190,7 +220,8 @@ end
 --- has nothing built).
 function plan.imported(item, units)
   for _, unit in ipairs(units) do
-    if unit.item and (unit.flow[item] or 0) > 0 then return true end
+    -- (a void that leaves a spoil result makes that item too: not an import)
+    if unit.item == item and (unit.flow[item] or 0) > 0 then return true end
   end
   return false
 end
@@ -426,6 +457,17 @@ function plan.boundary_rates(f, r)
     if type(uid) == "string" and uid:sub(1, #prefix) == prefix then rates[uid:sub(#prefix + 1)] = c end
   end
   return rates
+end
+
+--- What a void's items leave when they spoil there, by result key (per second).
+function plan.boundary_results(f, r)
+  local out = {}
+  if f.kind ~= "void" then return out end
+  for item, rate in pairs(plan.boundary_rates(f, r)) do
+    local result = plan.void_result(f, item)
+    if result and rate > 0 then out[result] = (out[result] or 0) + rate end
+  end
+  return out
 end
 
 --- "short" when more copies are needed, "ok" when demand is covered (overbuilt counts as ok).

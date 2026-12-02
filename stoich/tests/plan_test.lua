@@ -546,6 +546,117 @@ t.test("plan: an item in a void and an import: the import covers what is missing
   t.near(plan.boundary_rates(void, r)["item/iron-plate"], 0)
 end)
 
+t.test("plan: what is left over of an item that spoils, spoils: the void makes its spoil result", function()
+  fake.reset()
+  fake.spoils("yumako-mash", 180, "spoilage")
+  local plans = require("tests.plans")
+  -- mash and jelly from one fruit; only the jelly is used: the mash is left over
+  local mash = plans.factory("gleba", "Fruit", { ["item/yumako"] = -1, ["item/yumako-mash"] = 2, ["item/jelly"] = 1 })
+  plans.factory("gleba", "Farm", { ["item/yumako"] = 5 })
+  plans.sink("gleba", "Jelly", { ["item/jelly"] = 3 })
+  local r = plan.rebalance("gleba")
+  t.eq(r.status, "CONFLICT")
+  t.eq(r.fixes[1].item, "item/yumako-mash")
+  -- left to spoil: the plan now has spoilage to get rid of
+  plans.boundary("gleba", "void", { "item/yumako-mash" })
+  r = plan.rebalance("gleba")
+  t.eq(r.status, "CONFLICT", "the spoilage must go somewhere")
+  t.eq(r.fixes[1].item, "item/spoilage")
+  t.near(r.fixes[1].rate, 6, 1e-9, "one for one")
+  plans.boundary("gleba", "void", { "item/spoilage" })
+  local void = draft.boundary_of("gleba", "void")
+  r = plan.rebalance("gleba")
+  t.eq(r.status, "EXACT")
+  t.near(r.counts[mash.id], 3)
+  local rates = plan.boundary_rates(void, r)
+  t.near(rates["item/yumako-mash"], 6, 1e-9)
+  t.near(rates["item/spoilage"], 6, 1e-9)
+  t.near(plan.boundary_results(void, r)["item/spoilage"], 6, 1e-9)
+  -- burnt instead: nothing is left of it, and the void of spoilage takes nothing
+  void.sink_items[1].burnt = true
+  r = plan.rebalance("gleba")
+  t.eq(r.status, "EXACT")
+  rates = plan.boundary_rates(void, r)
+  t.near(rates["item/yumako-mash"], 6, 1e-9)
+  t.near(rates["item/spoilage"], 0, 1e-9)
+  t.eq(next(plan.boundary_results(void, r)), nil)
+  -- a factory that uses spoilage takes what the surplus leaves, no more is made for it
+  void.sink_items[1].burnt = nil
+  plans.factory("gleba", "Nutrients", { ["item/spoilage"] = -2, ["item/nutrients"] = 1 })
+  plans.sink("gleba", "Fuel", { ["item/nutrients"] = 1 })
+  r = plan.rebalance("gleba")
+  t.eq(r.status, "EXACT")
+  t.near(r.counts[mash.id], 3, 1e-9, "the fruit block isn't run for spoilage")
+  t.near(plan.boundary_rates(void, r)["item/spoilage"], 4, 1e-9, "6 spoil, 2 are used")
+end)
+
+t.test("plan: an item left to spoil into something the plan uses keeps its maker running", function()
+  fake.reset()
+  fake.spoils("iron-bacteria", 60, "iron-ore")
+  local plans = require("tests.plans")
+  -- bacteria are only ever left to spoil into ore; ore could also be imported
+  local culture = plans.factory("gleba", "Bacteria", { ["item/bioflux"] = -1, ["item/iron-bacteria"] = 4 })
+  plans.factory("gleba", "Smelter", { ["item/iron-ore"] = -1, ["item/iron-plate"] = 1 })
+  plans.factory("gleba", "Bioflux", { ["item/bioflux"] = 1 })
+  plans.sink("gleba", "Plates", { ["item/iron-plate"] = 8 })
+  plans.boundary("gleba", "void", { "item/iron-bacteria" })
+  plans.boundary("gleba", "import", { "item/iron-ore" })
+  local r = plan.rebalance("gleba")
+  t.eq(r.status, "EXACT")
+  t.near(r.counts[culture.id], 2, 1e-9, "not stopped as a factory that runs only to void")
+  t.near(plan.boundary_rates(draft.boundary_of("gleba", "import"), r)["item/iron-ore"], 0, 1e-9, "nothing imported that the plan makes")
+  t.near(plan.boundary_rates(draft.boundary_of("gleba", "void"), r)["item/iron-bacteria"], 8, 1e-9)
+  -- not an import of ore for a split's purposes
+  t.eq(plan.imported("item/iron-ore", (plan.units("gleba"))), true, "the import is")
+  model.delete_factory(draft.boundary_of("gleba", "import").id, 1)
+  t.eq(plan.imported("item/iron-ore", (plan.units("gleba"))), false, "the void that makes ore isn't")
+  -- with quality: a condition row's tiers each spoil into their own tier
+  fake.reset({ quality = true })
+  fake.spoils("iron-bacteria", 60, "iron-ore")
+  plans.factory("gleba", "Bacteria", { ["item/bioflux"] = -1, ["item/iron-bacteria"] = 3, ["item/iron-bacteria|rare"] = 1 })
+  plans.boundary("gleba", "void", { { "item/iron-bacteria", "any" }, { "item/iron-ore", "any" } })
+  local units = plan.units("gleba")
+  local spoils = {}
+  for _, u in ipairs(units) do
+    if u.spoils then spoils[u.item] = u.spoils end
+  end
+  t.eq(spoils["item/iron-bacteria"], "item/iron-ore")
+  t.eq(spoils["item/iron-bacteria|rare"], "item/iron-ore|rare")
+  local ore_rows = 0
+  for _, u in ipairs(units) do
+    if u.item and fp_util.base_key(u.item) == "item/iron-ore" then ore_rows = ore_rows + 1 end
+  end
+  t.eq(ore_rows, 2, "the ore row takes what the bacteria spoil into, by tier")
+  -- an item that hatches leaves nothing
+  fake.spoils("pentapod-egg", 900, nil)
+  local spoilage = require("scripts.spoilage")
+  t.eq(spoilage.result("item/pentapod-egg"), nil)
+  t.eq(spoilage.triggers("item/pentapod-egg"), true)
+  t.eq(spoilage.triggers("item/iron-plate"), false)
+  t.near(spoilage.seconds("item/iron-bacteria|rare"), 96)
+  t.eq(spoilage.seconds("fluid/water"), nil)
+  t.eq(spoilage.sources("item/iron-ore")[1], "item/iron-bacteria")
+end)
+
+t.test("model: voids from before spoiling keep taking all of their items (burnt)", function()
+  fake.reset()
+  fake.spoils("yumako-mash", 180, "spoilage")
+  local plans = require("tests.plans")
+  plans.factory("gleba", "Fruit", { ["item/yumako-mash"] = 2 })
+  plans.boundary("gleba", "void", { "item/yumako-mash" })
+  storage.schema = 4
+  model.migrate()
+  local void = draft.boundary_of("gleba", "void")
+  t.eq(void.sink_items[1].burnt, true)
+  t.eq(plan.rebalance("gleba").status, "EXACT", "as it was")
+  -- a row added now is left to spoil; added as burnt, it isn't
+  draft.add_boundary_item("gleba", "void", "item/yumako", 1)
+  draft.add_boundary_item("gleba", "void", "item/nutrients", 1, nil, true)
+  void = draft.boundary_of("gleba", "void")
+  t.eq(void.sink_items[2].burnt, nil)
+  t.eq(void.sink_items[3].burnt, true)
+end)
+
 t.test("plan: a void the plan is short for is named, with its item", function()
   fake.reset()
   -- iron is made only alongside copper, which the sink fixes; science wants more iron

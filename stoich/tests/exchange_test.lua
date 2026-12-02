@@ -138,7 +138,7 @@ t.test("exchange: voids and imports keep their items, without rates", function()
   t.eq(plan.balance_factory(copy).status, "EXACT")
 end)
 
-t.test("exchange: written as format 2; format 1 (before quality) is read too", function()
+t.test("exchange: written as format 3; formats 1 (before quality) and 2 are read too", function()
   fake.reset({ quality = true })
   local function custom(net)
     local f = model.new_factory("factory")
@@ -150,7 +150,7 @@ t.test("exchange: written as format 2; format 1 (before quality) is read too", f
   end
   local plain = custom({ ["item/iron-plate"] = -1, ["item/iron-gear-wheel"] = 1 })
   local data = through_json(exchange.pack({ plain }, "nauvis"))
-  t.eq(data.fp, 2)
+  t.eq(data.fp, 3)
   -- a 0.4 string: format 1, the same factory
   data.fp = 1
   local old = assert(exchange.unpack(data)).factories[1].factory
@@ -158,7 +158,7 @@ t.test("exchange: written as format 2; format 1 (before quality) is read too", f
   data = through_json(exchange.pack({ plain }, "nauvis"))
   local rare = custom({ ["item/iron-plate|rare"] = -1, ["item/iron-gear-wheel|rare"] = 0.9, ["item/iron-gear-wheel|epic"] = 0.1 })
   data = through_json(exchange.pack({ rare }, "nauvis"))
-  t.eq(data.fp, 2)
+  t.eq(data.fp, 3)
   local copy = assert(exchange.unpack(data)).factories[1].factory
   t.near(copy.lines[1].flow["item/iron-gear-wheel|epic"], 0.1)
   t.truthy(copy.external["item/iron-plate|rare"])
@@ -168,7 +168,7 @@ t.test("exchange: written as format 2; format 1 (before quality) is read too", f
   -- a void with a tier
   local v = draft.new_boundary("void")
   v.sink_items = { { key = "item/iron-gear-wheel|epic" } }
-  t.eq(exchange.pack({ v }, "nauvis").fp, 2)
+  t.eq(exchange.pack({ v }, "nauvis").fp, 3)
 end)
 
 t.test("exchange: a key with an unknown tier makes the factory invalid, not an error", function()
@@ -191,7 +191,7 @@ t.test("exchange: lines keep what they are worked out from; odd values are dropp
     config = { machine = "assembling-machine-2", modules = { { slot = 2, name = "speed-module" } }, beacon = "beacon", beacon_count = 2,
       beacon_modules = { { slot = 1, name = "speed-module" } }, speed = 5 } })
   local data = through_json(exchange.pack({ f }, "nauvis"))
-  t.eq(data.fp, 2, "new line fields")
+  t.eq(data.fp, 3, "new line fields")
   local copy = assert(exchange.unpack(data)).factories[1].factory
   t.eq(copy.lines[1].variants[1].n, 2)
   t.near(copy.lines[1].variants[1].speed, 0.75)
@@ -231,12 +231,35 @@ t.test("exchange: a hand-added line whose machine can't craft is invalid, not an
   t.eq(model.validate_factory(copy), false)
 end)
 
+t.test("exchange: a void row says whether its item is burnt; in older strings a void took all of it", function()
+  fake.reset()
+  local v = draft.new_boundary("void")
+  v.sink_items = { { key = "item/yumako-mash" }, { key = "item/jelly", burnt = true } }
+  local i = draft.new_boundary("import")
+  i.sink_items = { { key = "item/yumako", burnt = true } }
+  local data = through_json(exchange.pack({ v, i }, "nauvis"))
+  local back = assert(exchange.unpack(data))
+  t.eq(back.factories[1].factory.sink_items[1].burnt, nil)
+  t.eq(back.factories[1].factory.sink_items[2].burnt, true)
+  t.eq(back.factories[2].factory.sink_items[1].burnt, nil, "only a void burns")
+  data.fp = 2
+  back = assert(exchange.unpack(data))
+  t.eq(back.factories[1].factory.sink_items[1].burnt, true, "format 2: as the void was then")
+  -- a line of kind spoil or plant travels as it is
+  local f = model.new_factory("factory")
+  model.add_line(f, { kind = "spoil", resource = "iron-bacteria", machine = "steel-chest", count = 2, recipe_quality = "rare",
+    flow = { ["item/iron-bacteria|rare"] = -25, ["item/iron-ore|rare"] = 25 }, manual = true })
+  local line = exchange.deserialize_factory(through_json(exchange.serialize_factory(f))).lines[1]
+  t.eq(line.kind, "spoil") t.eq(line.resource, "iron-bacteria") t.eq(line.machine, "steel-chest") t.eq(line.recipe_quality, "rare")
+  t.near(line.flow["item/iron-ore|rare"], 25)
+end)
+
 t.test("exchange: a void row's quality condition travels; nonsense is dropped", function()
   fake.reset({ quality = true })
   local v = draft.new_boundary("void")
   v.sink_items = { { key = "item/iron-gear-wheel", quality = ">=rare" }, { key = "item/iron-plate|rare" } }
   local data = through_json(exchange.pack({ v }, "nauvis"))
-  t.eq(data.fp, 2)
+  t.eq(data.fp, 3)
   local copy = assert(exchange.unpack(data)).factories[1].factory
   t.eq(copy.sink_items[1].quality, ">=rare")
   t.eq(copy.sink_items[2].quality, nil)

@@ -64,6 +64,10 @@ local function shown_net(f, r)
     local sign = f.kind == "import" and 1 or -1
     local net = {}
     for key, v in pairs(plan.boundary_rates(f, r)) do net[key] = sign * v end
+    -- what a void's items spoil into comes out of it (unless the void takes that too)
+    for key, v in pairs(plan.boundary_results(f, r)) do
+      if net[key] == nil then net[key] = v end
+    end
     return net
   end
   local net = f.result and f.result.net or {}
@@ -82,7 +86,7 @@ local function flow_groups(f, net)
   for _, key in ipairs(fp_util.sorted_keys(net, fp_util.key_less)) do
     -- a void's items always go in and an import's come out, at 0 too
     local out = net[key] > 0
-    if f.kind == "void" then out = false elseif f.kind == "import" then out = true end
+    if f.kind == "import" then out = true end
     local id = fp_util.base_key(key) .. (out and ">" or "<")
     local g = groups[id]
     if not g then
@@ -722,7 +726,7 @@ scopes.plan = {
       -- factories with none, and the player moves the shares (always a balance)
       local imports = {}
       for _, unit in ipairs(list) do
-        if unit.item and (unit.flow[item] or 0) > 0 then imports[#imports + 1] = unit.id end
+        if unit.item == item and (unit.flow[item] or 0) > 0 then imports[#imports + 1] = unit.id end
       end
       for id in pairs(split.shares) do split.shares[id] = 0 end
       for _, id in ipairs(imports) do split.shares[id] = 100 / #imports end

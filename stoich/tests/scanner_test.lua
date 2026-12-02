@@ -111,6 +111,29 @@ t.test("scanner: machines of one line on different fuels are variants; the line 
   t.eq(n, 4)
 end)
 
+t.test("scanner: an item left to spoil: a chest's stock turns over once a spoil time", function()
+  -- a steel chest of bacteria (48 stacks of 50, 60 s): 40 a second become ore
+  local flow = scanner.spoil_flow("item/iron-bacteria", "item/iron-ore", 2400, 60)
+  t.near(flow["item/iron-bacteria"], -40)
+  t.near(flow["item/iron-ore"], 40)
+  t.eq(next(scanner.spoil_flow("item/iron-plate", nil, 2400, 0)), nil, "nothing spoils")
+  -- from the prototypes: a rare one keeps 1.6 times longer, and its result is rare
+  fake.reset({ quality = true })
+  fake.spoils("iron-bacteria", 60, "iron-ore")
+  prototypes.item["iron-bacteria"].stack_size = 50
+  prototypes.entity["steel-chest"] = { name = "steel-chest", type = "container", get_inventory_size = function() return 48 end }
+  defines = { inventory = { chest = 1 } }
+  local s = scanner.spoiling("iron-bacteria", "rare", "steel-chest")
+  t.eq(s.result, "item/iron-ore|rare")
+  t.near(s.seconds, 96)
+  t.near(s.flow["item/iron-bacteria|rare"], -25)
+  local line = { kind = "spoil", resource = "iron-bacteria", machine = "steel-chest", count = 1, flow = {} }
+  t.near(scanner.line_flow(line)["item/iron-ore"], 40, 1e-9, "a spoil line is worked out again from the prototypes")
+  t.eq(scanner.spoiling("iron-plate", nil, "steel-chest"), nil, "an item that doesn't spoil")
+  t.eq(scanner.spoiling("iron-bacteria", nil, "no-such-chest"), nil)
+  defines = nil
+end)
+
 t.test("scanner: offshore pump", function()
   local flow = scanner.pump_flow("water", 20)
   t.near(flow["fluid/water"], 1200)

@@ -253,7 +253,9 @@ local function run(M, forbidden)
     end
     if v.unit then
       counts[i] = x[j]
-      if v.unit.item and x[j] > 0 then
+      -- (an item left to spoil into something the plan uses isn't voided: that is a
+      -- conversion, and the closing rules leave its maker running)
+      if v.unit.item and x[j] > 0 and not (v.unit.spoils and M.wanted[v.unit.spoils]) then
         for k, f in pairs(v.unit.flow) do
           if f < 0 then voided[k] = (voided[k] or 0) - f * x[j] end
         end

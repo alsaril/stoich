@@ -18,6 +18,7 @@ local draft = require("scripts.draft")
 local scanner = require("scripts.scanner")
 local solver = require("scripts.solver")
 local fp_util = require("scripts.util")
+local spoilage = require("scripts.spoilage")
 
 local L = common.L
 local handlers = common.handlers
@@ -627,7 +628,12 @@ rows.targets.sink = { rows = list_items, field = "rate", changed = list_changed 
 -- The items of a void or import: no rates (the plan balance sets them); a row can stand
 -- for tiers of its item (a comparator with the picker's tier).
 rows.targets.boundary = { rows = list_items, changed = list_changed,
-  conditions = function(player) return draft_quality(player) and true or false end }
+  conditions = function(player) return draft_quality(player) and true or false end,
+  -- what is left over of an item that spoils, spoils: a void's row says so, or burns it
+  spoils = function(player, row)
+    if get_draft(player).factory.kind ~= "void" then return nil end
+    return spoilage.result(row.key), spoilage.triggers(row.key) and not spoilage.result(row.key)
+  end }
 
 -- Header handlers ---------------------------------------------------------------------------------
 

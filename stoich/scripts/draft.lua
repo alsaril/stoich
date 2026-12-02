@@ -208,7 +208,7 @@ function draft.merge_boundaries(key, player_index)
           for _, row in ipairs(f.sink_items or {}) do
             if row.key and not have[id_of(row)] then
               have[id_of(row)] = true
-              first.sink_items[#first.sink_items + 1] = { key = row.key, fluid = row.fluid, quality = row.quality }
+              first.sink_items[#first.sink_items + 1] = { key = row.key, fluid = row.fluid, quality = row.quality, burnt = row.burnt }
             end
           end
           -- an import's share in a plan split goes with its item (every tier a condition
@@ -241,14 +241,15 @@ end
 --- Add an item to a plan's void or import, or to a new one, and save it.
 --- @param quality string? a quality condition ("any", ">=rare"…): the row stands for those
 ---   tiers of the item (item is then its base key)
+--- @param burnt boolean? a void's item is burnt, not left to spoil
 --- @return boolean added (false: already there)
-function draft.add_boundary_item(key, kind, item, player_index, quality)
+function draft.add_boundary_item(key, kind, item, player_index, quality, burnt)
   local f = draft.boundary_of(key, kind)
   local copy = f and fp_util.deep_copy(f) or draft.new_boundary(kind)
   for _, row in ipairs(copy.sink_items) do
     if row.key == item and row.quality == quality then return false end
   end
-  copy.sink_items[#copy.sink_items + 1] = { key = item, quality = quality }
+  copy.sink_items[#copy.sink_items + 1] = { key = item, quality = quality, burnt = kind == "void" and burnt or nil }
   plan.balance_factory(copy)
   model.save_factory(copy, { revision = f and f.revision }, player_index, false, key)
   return true

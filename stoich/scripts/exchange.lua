@@ -10,8 +10,10 @@ local draft = require("scripts.draft")
 local exchange = {}
 
 -- 1: before quality. 2: item keys with a tier ("item/gear|rare"), lines with their inputs
--- (recipe and machine quality, variants, config). Written as 2; both are read.
-exchange.FORMAT = 2
+-- (recipe and machine quality, variants, config). 3: spoiling (a void's row says whether its
+-- item is burnt; before, a void took all of it: read so), what holds an item and for how
+-- long. Written as 3; all are read.
+exchange.FORMAT = 3
 
 -- Maps keyed by numeric ids don't survive JSON (keys become strings), so they
 -- travel as arrays of pairs.
@@ -61,7 +63,7 @@ end
 -- Reading a string: everything is checked and rebuilt, nothing is taken as it comes,
 -- so a hand-edited or foreign string can't leave data the GUI would trip over later.
 
-local LINE_KINDS = { recipe = true, mining = true, pump = true, custom = true, plant = true }
+local LINE_KINDS = { recipe = true, mining = true, pump = true, custom = true, plant = true, spoil = true }
 
 local function str(v, max)
   if type(v) ~= "string" then return nil end
@@ -180,8 +182,10 @@ local function deserialize_line(l, id)
   }
 end
 
-function exchange.deserialize_factory(s)
+--- @param format number? the string's format (default: the current one)
+function exchange.deserialize_factory(s, format)
   if type(s) ~= "table" then error("factory is not a table") end
+  format = format or exchange.FORMAT
   local f = model.new_factory(model.LIST_KINDS[s.kind] and s.kind or "factory")
   f.name = str(s.name) or "Imported"
   local icon = s.icon
@@ -201,7 +205,9 @@ function exchange.deserialize_factory(s)
         -- a void or import row can stand for tiers of its item (a quality condition)
         local quality = not sink and conditions.parse_condition(row.quality) and str(row.quality) or nil
         if quality then key = fp_util.base_key(key) end
-        f.sink_items[#f.sink_items + 1] = { key = key, rate = sink and math.abs(num(row.rate) or 0) or nil, fluid = fluid, quality = quality }
+        -- a void's item that spoils is burnt or left to spoil (before format 3: all of it went)
+        local burnt = f.kind == "void" and (format < 3 or row.burnt == true) or nil
+        f.sink_items[#f.sink_items + 1] = { key = key, rate = sink and math.abs(num(row.rate) or 0) or nil, fluid = fluid, quality = quality, burnt = burnt }
       end
     end
     local scale = sink and num(s.scale)
@@ -283,7 +289,7 @@ end
 function exchange.unpack_unchecked(data)
   local out = { factories = {}, splits = {}, quality = data.quality == true or nil }
   for _, s in ipairs(data.factories) do
-    out.factories[#out.factories + 1] = { old_id = num(type(s) == "table" and s.id), factory = exchange.deserialize_factory(s) }
+    out.factories[#out.factories + 1] = { old_id = num(type(s) == "table" and s.id), factory = exchange.deserialize_factory(s, tonumber(data.fp)) }
   end
   for _, sp in ipairs(type(data.splits) == "table" and data.splits or {}) do
     local item = type(sp) == "table" and item_key(sp.item)
