@@ -7,6 +7,8 @@ local fp_util = require("scripts.util")
 local conditions = require("scripts.conditions")
 local plan_lp = require("scripts.plan_lp")
 local spoilage = require("scripts.spoilage")
+local freshness = require("scripts.freshness")
+local scanner = require("scripts.scanner")
 
 local plan = {}
 
@@ -73,17 +75,125 @@ function plan.solvable_lines(factory)
 end
 
 --- Consumption of a sink as a flow map (per second, negative): its items and rates.
-function plan.sink_flow(sink)
+--- @param labs table? { [key] = { factor } }: the packs a row typed as research takes for one
+---   of research (1 ÷ their freshness at the labs; plan.solve works it out)
+function plan.sink_flow(sink, labs)
   local flow = {}
   for _, row in ipairs(sink.sink_items or {}) do
-    if row.key and row.rate and row.rate ~= 0 then flow[row.key] = (flow[row.key] or 0) - math.abs(row.rate) end
+    if row.key and row.rate and row.rate ~= 0 then
+      local factor = labs and labs[row.key] and labs[row.key].factor or 1
+      flow[row.key] = (flow[row.key] or 0) - math.abs(row.rate) * factor
+    end
   end
   return flow
+end
+
+--- Is a sink's row typed as research? Labs use a pack that spoils by its freshness, so the
+--- row's rate is the research and the packs it takes follow from their freshness there.
+--- A row says no with `lab = false` (packs that leave for somewhere else).
+function plan.lab_row(row)
+  return row.key ~= nil and row.lab ~= false and spoilage.lab_pack(row.key)
+end
+
+--- A sink's row of an item, the first.
+function plan.sink_row(sink, key)
+  for _, row in ipairs(sink.sink_items or {}) do
+    if row.key == key then return row end
+  end
+  return nil
 end
 
 --- How much of a sink's rates the plan delivers, 0 to 1 (as typed when not set).
 function plan.sink_scale(sink)
   return sink.scale or 1
+end
+
+--- Spoil times of the keys of some flows that spoil, in seconds; nil when none does.
+function plan.spoil_times(flows)
+  local spoil
+  for _, flow in ipairs(flows) do
+    for key in pairs(flow) do
+      if not (spoil and spoil[key]) then
+        local seconds = spoilage.seconds(key)
+        if seconds then
+          spoil = spoil or {}
+          spoil[key] = seconds
+        end
+      end
+    end
+  end
+  return spoil
+end
+
+--- The freshness of what spoils in a factory at its balanced counts: of each such item where
+--- the factory uses it or sends it out (freshness.block), from its lines' recipes and what it
+--- holds for how long (`factory.holds`, seconds per item). nil: nothing in it spoils.
+function plan.block_freshness(factory, result)
+  local lines = plan.solvable_lines(factory)
+  local flows = {}
+  for i, line in ipairs(lines) do flows[i] = line.flow end
+  local spoil = plan.spoil_times(flows)
+  if not spoil then return nil end
+  local blocks = {}
+  for _, line in ipairs(lines) do
+    local count = result.counts[line.id]
+    if count and count > 1e-12 then
+      local info = scanner.line_fresh(line)
+      local rate, counted, made = {}, info.counted and {} or nil, {}
+      -- the tiers of an ingredient share its weight, by what the line takes of each
+      local taken = {}
+      for key, v in pairs(line.flow) do
+        rate[key] = v * count
+        if v < 0 then
+          local base = fp_util.base_key(key)
+          taken[base] = (taken[base] or 0) - v
+        end
+      end
+      for key, v in pairs(line.flow) do
+        local base = fp_util.base_key(key)
+        if v < 0 and counted and info.counted[base] then counted[key] = info.counted[base] * -v / taken[base] end
+        if v > 0 then made[key] = info.made[base] end
+      end
+      blocks[#blocks + 1] = { id = line.id, rate = rate, counted = counted, time = info.time, made = made }
+    end
+  end
+  local inflow = {}
+  for key, v in pairs(result.net) do
+    if v < 0 then inflow[key] = -v end
+  end
+  return freshness.block(blocks, inflow, factory.holds, spoil), spoil
+end
+
+--- Items a factory can't use: held longer than they keep. Where it happens only: not what
+--- is made of such an item, nor what arrives spoiled already (its maker says that).
+--- @param fresh table plan.block_freshness's answer
+--- @param plan_fresh table? the plan's freshness of what it takes in (nil: fresh)
+--- @return table[] { item, lost (1 or more), seconds over }, by item key
+function plan.spoiled_in(fresh, spoil, plan_fresh)
+  local lost = {}
+  for key, entry in pairs(fresh) do
+    local at = freshness.lost_in(entry, plan_fresh)
+    if at >= 1 - 1e-9 then lost[key] = at end
+  end
+  local function made_of(key, other)
+    for _, k in ipairs(fresh[key].of or {}) do
+      if k == other then return true end
+    end
+    return false
+  end
+  local out = {}
+  for _, key in ipairs(fp_util.sorted_keys(lost)) do
+    local entry, follows = fresh[key], false
+    for _, other in ipairs(entry.of or {}) do
+      -- (two items made of each other both say so)
+      if lost[other] and not made_of(other, key) then follows = true end
+    end
+    for input, w in pairs(entry.outside) do
+      if w > 1e-9 and plan_fresh and plan_fresh[input] and plan_fresh[input].lost >= 1 - 1e-9 then follows = true end
+    end
+    if not follows then out[#out + 1] = { item = key, lost = lost[key], seconds = (lost[key] - 1) * (spoil[key] or spoilage.seconds(key) or 0) } end
+  end
+  return out
 end
 
 --- Balance one factory (or sink) and store the result on it.
@@ -111,6 +221,14 @@ function plan.balance_factory(factory)
       if factory.anchors[line.id] ~= nil then anchors[line.id] = factory.anchors[line.id] end
     end
     result = solver.balance(lines, anchors, factory.splits, factory.external, { require_anchor = true })
+    if result.status == "EXACT" then
+      -- what spoils: how fresh it is where the factory uses it, as far as it is the factory's doing
+      local fresh, spoil = plan.block_freshness(factory, result)
+      result.fresh = fresh
+      for _, s in ipairs(fresh and plan.spoiled_in(fresh, spoil) or {}) do
+        result.problems[#result.problems + 1] = { type = "spoils", item = s.item, seconds = s.seconds }
+      end
+    end
   end
   -- Invalid follows the current lines: deleting or overriding the broken ones repairs the factory.
   factory.invalid = model.collect_invalid(factory)
@@ -143,9 +261,10 @@ end
 --- leaves out (invalid, not balanced, nothing in or out). A void's unit of an item that
 --- spoils also makes its spoil result, one for one.
 --- @param override table? { [id] = factory } used instead of the saved ones (what-if balances)
+--- @param labs table? { [sink id] = { [key] = { factor } } }: the packs of rows typed as research
 --- @return table[] units { id, flow, count, factory, item? (void/import), spoils? (the result
 ---   key of a void's item left to spoil), sink? }, number[] excluded
-function plan.units(key, override)
+function plan.units(key, override, labs)
   local p = model.plan(key)
   local units, excluded = {}, {}
   -- what the factories and sinks make and use: a void or import row with a quality
@@ -189,7 +308,7 @@ function plan.units(key, override)
       end
     else
       local sink = f.kind == "sink"
-      units[#units + 1] = { id = id, flow = sink and plan.sink_flow(f) or f.result.net, count = f.copies or 1, factory = id, sink = sink or nil }
+      units[#units + 1] = { id = id, flow = sink and plan.sink_flow(f, labs and labs[id]) or f.result.net, count = f.copies or 1, factory = id, sink = sink or nil }
     end
   end
   return units, excluded
@@ -236,16 +355,126 @@ function plan.rebalance(key)
   return r
 end
 
+-- The balance is run again while the freshness it gives moves what the labs take: at most
+-- this many times (who makes how much of an item can follow from the rates).
+plan.FRESH_ROUNDS = 3
+-- What is said of an item's freshness: its largest losses, this many.
+plan.FRESH_WHY = 8
+
+--- The freshness of what spoils in a balanced plan: of each item as its makers send it out
+--- (freshness.plan, from the factories' own and the rates), what that makes of the rows typed
+--- as research, and what can't be used at all.
+--- @return table? fresh { [key] = { lost, why } }, table labs { [sink id] = { [key] = { lost, factor } } },
+---   table[] problems. nil: nothing in the plan spoils
+local function plan_freshness(p, factory, units, r)
+  local blocks, others, flows, any = {}, {}, {}, false
+  for _, unit in ipairs(units) do
+    local f = factory(unit.factory)
+    local count = r.counts[unit.id] or 0
+    flows[#flows + 1] = unit.flow
+    if unit.item then
+      if count > 0 then
+        local row = f.kind == "import" and conditions.row_of(f, unit.item)
+        -- (an import: as fresh as its row says it arrives; what spoiled into an item: fresh)
+        others[#others + 1] = { key = f.kind == "import" and unit.item or unit.spoils, rate = count, id = unit.factory,
+          lost = row and row.fresh and math.max(0, 1 - row.fresh / 100) or nil }
+      end
+    elseif not unit.sink and f.result.fresh and count > 0 then
+      local out = {}
+      for k, v in pairs(unit.flow) do
+        if v > 0 then out[k] = v * count end
+      end
+      blocks[#blocks + 1] = { id = unit.factory, out = out, fresh = f.result.fresh }
+      any = true
+    end
+  end
+  local spoil = plan.spoil_times(flows)
+  if not (any or spoil) then return nil end
+  spoil = spoil or {}
+  for i = #others, 1, -1 do
+    if not (others[i].key and spoil[others[i].key]) then table.remove(others, i) end
+  end
+  local fresh = freshness.plan(blocks, others)
+  local problems, labs = {}, {}
+  -- an item a factory holds longer than it keeps, as it arrives
+  for _, block in ipairs(blocks) do
+    for _, s in ipairs(plan.spoiled_in(block.fresh, spoil, fresh)) do
+      problems[#problems + 1] = { type = "spoils", id = block.id, item = s.item, seconds = s.seconds }
+    end
+  end
+  -- what leaves: the way takes its time too; labs then use packs by what is left
+  for _, unit in ipairs(units) do
+    local f = unit.sink and factory(unit.factory)
+    for _, key in ipairs(f and fp_util.sorted_keys(unit.flow) or {}) do
+      local row = plan.sink_row(f, key)
+      if spoil[key] and row then
+        local made = fresh[key] and fresh[key].lost or 0
+        local lost = made + (row.transit or 0) / spoil[key]
+        if lost >= 1 - 1e-9 then
+          -- (spoiled before it left: its maker says so)
+          if made < 1 - 1e-9 then problems[#problems + 1] = { type = "spoils", id = unit.factory, item = key, seconds = (lost - 1) * spoil[key] } end
+        elseif plan.lab_row(row) then
+          labs[unit.factory] = labs[unit.factory] or {}
+          labs[unit.factory][key] = { lost = lost, factor = 1 / (1 - lost) }
+        end
+      end
+    end
+  end
+  for _, entry in pairs(fresh) do
+    for i = #entry.why, plan.FRESH_WHY + 1, -1 do entry.why[i] = nil end
+    entry.outside, entry.of = nil, nil
+  end
+  return fresh, labs, problems
+end
+
+local function same_labs(a, b)
+  for _, pair in ipairs({ { a, b }, { b, a } }) do
+    for id, rows in pairs(pair[1] or {}) do
+      for key, lab in pairs(rows) do
+        local other = pair[2] and pair[2][id] and pair[2][id][key]
+        if math.abs(lab.factor - (other and other.factor or 1)) > 1e-9 then return false end
+      end
+    end
+  end
+  return true
+end
+
+local solve_once
+
 --- The plan balance (see plan.rebalance), not stored.
 --- @param override table? { [id] = factory } in place of the saved ones; the plan's splits
 ---   are then left as they are (a copy takes the usage shares)
 --- @param opts table? { diagnose = "full" | "none" }: when the plan can't balance, what to
 ---   search for what would close it. By default a small budget (AUTO_WORK): a plan that
 ---   needs more is marked complicated (Find a fix runs the full search).
+--- @return table the balance; with items that spoil also `fresh` ({ [key] = { lost, why } }:
+---   each as its makers send it out) and `labs` ({ [sink id] = { [key] = { lost, factor } } }:
+---   the packs its rows typed as research take)
 function plan.solve(key, override, opts)
   local p = model.plan(key)
   local function factory(id) return override and override[id] or p.factories[id] end
-  local lines, excluded = plan.units(key, override)
+  local labs, r
+  for round = 1, plan.FRESH_ROUNDS do
+    local units
+    r, units = solve_once(key, override, opts, labs)
+    r.labs = labs
+    if r.status ~= "EXACT" then break end
+    local fresh, now, problems = plan_freshness(p, factory, units, r)
+    if not fresh then break end
+    r.fresh, r.rounds = fresh, round
+    for _, problem in ipairs(problems) do r.problems[#r.problems + 1] = problem end
+    -- the packs the labs take follow from the freshness, the rates from the packs: again,
+    -- until they agree
+    if same_labs(labs, now) then break end
+    labs = now
+  end
+  return r
+end
+
+solve_once = function(key, override, opts, labs)
+  local p = model.plan(key)
+  local function factory(id) return override and override[id] or p.factories[id] end
+  local lines, excluded = plan.units(key, override, labs)
   local splits = override and fp_util.deep_copy(p.splits) or p.splits
   for _, split in ipairs(splits) do
     if split.match_usage and not plan.imported(split.item, lines) then split.shares = plan.usage_shares(split.item, lines) end
@@ -372,7 +601,7 @@ function plan.solve(key, override, opts)
     return a < b
   end)
   r.order = order
-  return r
+  return r, lines
 end
 
 --- Find a fix: balance the plan again with the search for what would close it, and keep it

@@ -47,6 +47,15 @@ function fake.reset(opts)
     virtual_signal = proto_table({ "signal-A" }),
     quality = fake.qualities(opts.quality),
   }
+  prototypes.get_entity_filtered = function(filters)
+    local out = {}
+    for name, p in pairs(prototypes.entity) do
+      for _, f in ipairs(filters) do
+        if f.filter == "type" and p.type == f.type then out[name] = p end
+      end
+    end
+    return out
+  end
   -- the crafters (a drill or a resource has no crafting categories)
   for _, name in ipairs({ "assembling-machine-2", "oil-refinery", "stone-furnace" }) do
     prototypes.entity[name].crafting_categories = { crafting = true }
@@ -69,6 +78,11 @@ function fake.spoils(name, seconds, result)
   item.spoil_result = result and prototypes.item[result] or nil
   item.spoil_to_trigger_result = not result and {} or nil
   return item
+end
+
+--- A lab that takes these packs.
+function fake.lab(packs)
+  prototypes.entity.lab = { name = "lab", type = "lab", lab_inputs = packs }
 end
 
 function fake.add_player(index, admin)

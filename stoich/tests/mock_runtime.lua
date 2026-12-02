@@ -555,7 +555,9 @@ function mock.reset(opts)
   items["coal"].fuel_value, items["coal"].fuel_categories = 4e6, { "chemical" }
   items["wood"] = proto("wood", { fuel_value = 2e6, fuel_categories = { "chemical" } })
   items["nutrients"] = proto("nutrients", { fuel_value = 2e6, fuel_categories = { "nutrients" } })
-  for _, n2 in ipairs({ "yumako", "yumako-seed", "yumako-mash", "spoilage", "iron-bacteria", "pentapod-egg" }) do items[n2] = proto(n2, { stack_size = 50 }) end
+  for _, n2 in ipairs({ "yumako", "yumako-seed", "yumako-mash", "spoilage", "iron-bacteria", "pentapod-egg", "bioflux", "agricultural-science-pack" }) do
+    items[n2] = proto(n2, { stack_size = 50 })
+  end
   for _, n2 in ipairs({ "water", "steam", "crude-oil", "heavy-oil", "light-oil", "petroleum-gas" }) do fluids[n2] = proto(n2) end
   local entities = {
     ["assembling-machine-2"] = proto("assembling-machine-2", { type = "assembling-machine", crafting_categories = { crafting = true }, get_crafting_speed = function() return 0.75 end,
@@ -599,6 +601,7 @@ function mock.reset(opts)
   entities["wooden-chest"] = proto("wooden-chest", { type = "container", get_inventory_size = function() return 16 end })
   entities["steel-chest"] = proto("steel-chest", { type = "container", get_inventory_size = function() return 48 end })
   entities["requester-chest"] = proto("requester-chest", { type = "logistic-container", get_inventory_size = function() return 48 end })
+  entities["lab"] = proto("lab", { type = "lab", lab_inputs = { "automation-science-pack", "agricultural-science-pack" } })
   defines.inventory = { chest = 1 }
   prototypes = {
     item = items, fluid = fluids, recipe = recipes, entity = entities, virtual_signal = { ["signal-A"] = proto("signal-A"), ["signal-trash-bin"] = proto("signal-trash-bin"),
@@ -621,6 +624,8 @@ function mock.reset(opts)
   fake_game.spoils("nutrients", 300, "spoilage")
   fake_game.spoils("iron-bacteria", 60, "iron-ore")
   fake_game.spoils("pentapod-egg", 900, nil)
+  fake_game.spoils("bioflux", 7200, "spoilage")
+  fake_game.spoils("agricultural-science-pack", 3600, "spoilage")
   -- like LuaPrototypes: an unknown key is an error, not nil
   setmetatable(prototypes, { __index = function(_, k) error("LuaPrototypes doesn't contain key " .. tostring(k), 2) end })
   local force_recipes = {}

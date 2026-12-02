@@ -4,6 +4,9 @@
 local common = require("scripts.gui.common")
 local plan = require("scripts.plan")
 local conditions = require("scripts.conditions")
+local model = require("scripts.model")
+local freshness = require("scripts.freshness")
+local spoilage = require("scripts.spoilage")
 local fp_util = require("scripts.util")
 
 local L = common.L
@@ -19,11 +22,52 @@ local ITEM_GROUPS = {
   { key = "unused", caption = "items-not-used", tooltip = "items-not-used-tooltip", optional = true },
 }
 
+--- How fresh an item is where the draft's factory uses it or sends it out: what it has lost
+--- (with what it takes in as fresh as the plan makes it), and why. nil: not worked out.
+local function fresh_of(d, key)
+  local entry = d.factory.result.fresh and d.factory.result.fresh[key]
+  if not entry then return nil end
+  local saved = model.plan(d.plan).result
+  local plan_fresh = saved and saved.fresh
+  local why = {}
+  for _, term in ipairs(entry.why) do why[#why + 1] = term end
+  -- what arrives less than fresh
+  for _, input in ipairs(fp_util.sorted_keys(entry.outside)) do
+    local at = plan_fresh and plan_fresh[input]
+    if at and entry.outside[input] * at.lost > 1e-9 then why[#why + 1] = { kind = "input", item = input, points = entry.outside[input] * at.lost } end
+  end
+  table.sort(why, function(a, b) return a.points > b.points end)
+  return freshness.lost_in(entry, plan_fresh), why
+end
+
+local function set_fresh(label, d, key)
+  local lost, why = fresh_of(d, key)
+  label.caption = lost and common.fresh_percent(lost) or "?"
+  label.style.font_color = lost and common.fresh_color(lost) or common.GREY
+  label.tooltip = lost and common.fresh_tooltip(L("fresh-tooltip"), why) or L("fresh-unknown")
+end
+
+--- The freshness cells again, in place (a field being typed in keeps its focus).
+function editor_items.refresh(box, d)
+  local t = box.stoich_items_table
+  if not t then return end
+  for _, child in ipairs(t.children) do
+    local name = child.name or ""
+    if name:sub(1, 6) == "fresh:" then set_fresh(child, d, name:sub(7)) end
+  end
+end
+
 --- Fill the items panel of a draft.
 function editor_items.render(box, player, d, ctx)
   box.clear()
   local f = d.factory
   local r = f.result
+  -- what spoils: two more columns (seconds held, how fresh)
+  local spoils, any_spoils = {}, false
+  for _, entry in ipairs(r.flow) do
+    if spoilage.seconds(entry.item) then spoils[entry.item], any_spoils = true, true end
+  end
+  local extra = any_spoils and 2 or 0
   local fluid_keys = plan.fluid_keys(f)
   local groups = { inputs = {}, outputs = {}, inside = {}, unused = {} }
   for _, entry in ipairs(r.flow) do
@@ -40,7 +84,7 @@ function editor_items.render(box, player, d, ctx)
   end
   -- one table, so the columns (and the External checkboxes) line up across the groups:
   -- icon, item, rate, belt, fill, external; a heading row per group
-  local t = box.add({ type = "table", name = "stoich_items_table", column_count = 6 })
+  local t = box.add({ type = "table", name = "stoich_items_table", column_count = 6 + extra })
   t.style.horizontal_spacing = 6
   t.style.vertical_spacing = 2
   t.add({ type = "empty-widget" })
@@ -56,6 +100,28 @@ function editor_items.render(box, player, d, ctx)
   local ext_head = t.add({ type = "label", caption = L("col-external"), style = "bold_label", tooltip = L("col-external-tooltip") })
   ext_head.style.single_line = true
   ext_head.style.minimal_width = 60 -- single-line labels would otherwise shrink to "Exte…"
+  if any_spoils then
+    local held = t.add({ type = "label", caption = L("col-held"), style = "bold_label", tooltip = L("col-held-tooltip") })
+    held.style.single_line = true
+    held.style.minimal_width = 60
+    local fresh = t.add({ type = "label", caption = L("col-fresh"), style = "bold_label", tooltip = L("col-fresh-tooltip") })
+    fresh.style.single_line = true
+    fresh.style.minimal_width = 50
+  end
+  local function fresh_cells(key)
+    if not any_spoils then return end
+    if not (key and spoils[key]) then
+      t.add({ type = "empty-widget" })
+      t.add({ type = "empty-widget" })
+      return
+    end
+    common.number_field(t, f.holds and f.holds[key] or nil, { fp = "editor_hold", item = key },
+      { width = 60, enabled = ctx.can_edit, tooltip = L("col-held-tooltip") })
+    local label = t.add({ type = "label", name = "fresh:" .. key })
+    label.style.minimal_width = 50
+    label.style.horizontal_align = "right"
+    set_fresh(label, d, key)
+  end
   local quality = plan.has_quality(d.plan) or conditions.factory_has_quality(f)
   d.items_open = d.items_open or {}
   -- an item of several tiers: one row (their total), opening to a row per tier
@@ -90,6 +156,7 @@ function editor_items.render(box, player, d, ctx)
     local ext = t.add({ type = "checkbox", state = all_external, enabled = ctx.can_edit,
       tooltip = { "", L("col-external-tooltip"), "\n", L("external-all-tiers") }, tags = { fp = "editor_external", item = keys[1], keys = keys } })
     ext.style.left_margin = 16
+    fresh_cells(nil)
     return open
   end
   local function item_row(key, indent)
@@ -120,6 +187,7 @@ function editor_items.render(box, player, d, ctx)
       tags = { fp = "editor_external", item = key },
     })
     ext.style.left_margin = 16
+    fresh_cells(key)
   end
   for _, group in ipairs(ITEM_GROUPS) do
     if not (group.optional and #groups[group.key] == 0) then
@@ -130,7 +198,7 @@ function editor_items.render(box, player, d, ctx)
       local head = t.add({ type = "label", caption = { "", L(group.caption), " (" .. count .. ")" }, style = "caption_label",
         tooltip = L(group.tooltip) })
       head.style.top_margin = 6
-      for _ = 1, 4 do t.add({ type = "empty-widget" }) end
+      for _ = 1, 4 + extra do t.add({ type = "empty-widget" }) end
       local list = groups[group.key]
       if by_base then
         -- tiers of an item together; a single tier as its own row

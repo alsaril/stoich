@@ -33,7 +33,12 @@ end
 
 --- Only what a sink row is made of (the editor works out what its picker shows).
 function model.clean_sink_row(row)
-  return { key = row.key, rate = row.rate, fluid = row.fluid or nil, quality = row.quality, burnt = row.burnt or nil }
+  -- lab: a sink's row typed as research (false: it isn't); transit: seconds it is on the way;
+  -- fresh: percent an import arrives at; burnt: a void's item isn't left to spoil
+  local lab = nil
+  if row.lab == false then lab = false end
+  return { key = row.key, rate = row.rate, fluid = row.fluid or nil, quality = row.quality, burnt = row.burnt or nil,
+    lab = lab, transit = row.transit, fresh = row.fresh }
 end
 
 local function migrate_to_2()

@@ -163,6 +163,7 @@ function common.rate_display(ctx, per_second, key, fluid_keys, opts)
 end
 
 local WHITE = { r = 1, g = 1, b = 1 }
+common.WHITE = WHITE
 
 common.RATE_WIDTH, common.BELT_WIDTH, common.FILL_WIDTH = 96, 36, 44
 
@@ -422,6 +423,39 @@ function common.picked_quality(element)
   local name = element.tags.choices and element.tags.choices[element.selected_index]
   if name == fp_util.NORMAL then return nil end
   return name
+end
+
+-- Freshness --------------------------------------------------------------------------------
+
+--- How fresh an item is, from what it has lost: "85.4%".
+function common.fresh_percent(lost)
+  return fp_util.format_count(100 * math.max(0, 1 - lost), 1) .. "%"
+end
+
+--- A freshness in its colour: red at nothing, yellow below a half.
+function common.fresh_color(lost)
+  if lost >= 1 - 1e-9 then return common.RED end
+  if lost > 0.5 then return common.YELLOW end
+  return common.WHITE
+end
+
+local WHY = { hold = "fresh-why-hold", craft = "fresh-why-craft", recipe = "fresh-why-recipe", arrives = "fresh-why-arrives",
+  stuck = "fresh-why-stuck", input = "fresh-why-input", transit = "fresh-why-transit" }
+
+--- What costs an item its freshness, a line each, the most first (a tooltip).
+--- @param title LocalisedString
+--- @param why table[] terms of the freshness ({ kind, item, seconds?, points, block? })
+--- @param names table? { [factory id] = name } for the terms of a plan
+function common.fresh_tooltip(title, why, names)
+  local out = { "", title }
+  for i, term in ipairs(why) do
+    if i > 12 then break end
+    local who = term.block and names and names[term.block]
+    out[#out + 1] = { "", "\n−", fp_util.format_count(100 * term.points, 1), "  ", who and { "", who, ": " } or "",
+      L(WHY[term.kind] or "fresh-why-hold", fp_util.rich(term.item), term.seconds and fp_util.format_count(term.seconds, 1) or "") }
+  end
+  if #why == 0 then out[#out + 1] = { "", "\n", L("fresh-why-nothing") } end
+  return out
 end
 
 -- Display names ----------------------------------------------------------------------------

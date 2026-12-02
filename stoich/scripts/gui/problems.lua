@@ -335,6 +335,20 @@ local function other_row(list, player, mode, ctx, p)
       row.add({ type = "button", caption = L("import-it"), tooltip = L("import-it-tooltip"), enabled = ctx.can_edit,
         tags = { fp = "problem_boundary", mode = mode, item = p.item, kind = "import" } })
     end
+  elseif p.type == "spoils" then
+    -- held longer than it keeps: in a plan the factory (or the sink it is on the way to) is named
+    row.add({ type = "sprite", sprite = "utility/status_not_working" })
+    local over = fp_util.format_count(p.seconds, 0)
+    local text
+    if mode == "plan" and p.id then
+      text = L("spoils-before-use-in", fp_util.rich(p.item), fp_util.localised(p.item), name_list(player, mode, { p.id }), over)
+    else
+      text = L("spoils-before-use", fp_util.rich(p.item), fp_util.localised(p.item), over)
+    end
+    sentence(row, text)
+    if mode == "plan" and p.id then
+      row.add({ type = "button", caption = L("open"), tooltip = L("open-in-editor"), tags = { fp = "fac_edit", id = p.id } })
+    end
   elseif p.type == "empty_list" then
     row.add({ type = "sprite", sprite = "utility/status_yellow" })
     row.add({ type = "label", caption = L("empty-list") })

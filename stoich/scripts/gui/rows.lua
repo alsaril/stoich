@@ -15,7 +15,9 @@ local rows = {}
 ---   changed(player, structural), allow_negative?, conditions(player) -> bool: a row can stand
 ---   for several tiers of its item (a comparator next to the picker),
 ---   spoils(player, row) -> result key?, hatches?: a void's row of an item that spoils (a
----   Burnt checkbox: nothing is left of it), or that hatches when it does (a warning) }
+---   Burnt checkbox: nothing is left of it), or that hatches when it does (a warning),
+---   columns(player) -> { { head, tooltip, applies(row) -> bool, cell(t, row, i, enabled): adds
+---   one element } }: more columns, each shown when it applies to some row }
 --- The picker itself carries an item's quality, as the game's signal pickers do.
 rows.targets = {}
 
@@ -85,7 +87,16 @@ function rows.build(parent, player, mode, ctx, enabled, opts)
     if target.spoils and row.key then spoils[i], hatches[i] = target.spoils(player, row) end
     if spoils[i] or hatches[i] then any_spoils = true end
   end
-  local columns = 3 + (rated and 1 or 0) + (any_custom and 1 or 0) + (conditions and 1 or 0) + (any_spoils and 1 or 0)
+  local extra = {}
+  for _, col in ipairs(target.columns and target.columns(player) or {}) do
+    for _, row in ipairs(list) do
+      if row.key and col.applies(row) then
+        extra[#extra + 1] = col
+        break
+      end
+    end
+  end
+  local columns = 3 + (rated and 1 or 0) + (any_custom and 1 or 0) + (conditions and 1 or 0) + (any_spoils and 1 or 0) + #extra
   local t = box.add({ type = "table", name = "stoich_rows_table", column_count = columns })
   t.style.horizontal_spacing = 8
   if stretch then
@@ -102,6 +113,11 @@ function rows.build(parent, player, mode, ctx, enabled, opts)
   if rated then t.add({ type = "label", caption = { "", L("row-rate"), " (", common.unit_suffix(ctx), ")" }, style = "bold_label" }) end
   if any_custom then t.add({ type = "label", caption = L("row-fluid"), style = "bold_label", tooltip = L("row-fluid-tooltip") }) end
   if any_spoils then t.add({ type = "label", caption = L("row-burnt"), style = "bold_label", tooltip = L("row-burnt-head-tooltip") }) end
+  for _, col in ipairs(extra) do
+    local head = t.add({ type = "label", caption = L(col.head), style = "bold_label", tooltip = L(col.tooltip) })
+    head.style.single_line = true
+    head.style.minimal_width = 60
+  end
   t.add({ type = "empty-widget" })
   for i, row in ipairs(list) do
     local key = row.key
@@ -159,6 +175,9 @@ function rows.build(parent, player, mode, ctx, enabled, opts)
       else
         t.add({ type = "empty-widget" })
       end
+    end
+    for _, col in ipairs(extra) do
+      if key and col.applies(row) then col.cell(t, row, i, enabled) else t.add({ type = "empty-widget" }) end
     end
     t.add({ type = "sprite-button", style = "tool_button", sprite = "utility/trash", enabled = enabled,
       tags = { fp = "row_delete", mode = mode, i = i } })
@@ -255,6 +274,33 @@ handlers.row_burnt = function(player, element)
   row.burnt = element.state or nil
   target.changed(player, true)
 end
+
+-- A checkbox of a row: the field is what its tags say for on and off (nothing when they
+-- say nothing).
+handlers.row_flag = function(player, element)
+  local row, target = row_of(player, element)
+  if not row then return end
+  if element.state then row[element.tags.field] = element.tags.on else row[element.tags.field] = element.tags.off end
+  target.changed(player, true)
+end
+
+-- A number of a row (seconds, a percentage): nothing when emptied.
+local function typed_value(player, element, confirmed)
+  local row, target = row_of(player, element)
+  if not row then return end
+  local v = element.text == "" and 0 or fp_util.parse_number(element.text)
+  if not v then return end
+  if element.tags.max then v = math.min(v, element.tags.max) end
+  row[element.tags.field] = v > 0 and v or nil
+  if element.tags.empty_at and v >= element.tags.empty_at then row[element.tags.field] = nil end
+  -- (what a row says of its value is built again on Enter: typing keeps the focus)
+  target.changed(player, confirmed)
+end
+
+handlers.row_value = {
+  text = function(player, element) typed_value(player, element, false) end,
+  confirmed = function(player, element) typed_value(player, element, true) end,
+}
 
 handlers.row_delete = function(player, element)
   local _, target, list = row_of(player, element)

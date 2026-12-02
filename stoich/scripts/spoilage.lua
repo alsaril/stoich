@@ -40,6 +40,20 @@ function spoilage.triggers(key)
   return item.spoil_to_trigger_result ~= nil
 end
 
+--- Is an item a science pack that labs use up by its freshness (half as fresh, twice the
+--- packs for the same research)?
+function spoilage.lab_pack(key)
+  if not spoilage.seconds(key) then return false end
+  local item = item_of(key)
+  if item.lab_ignores_spoil_percent then return false end
+  for _, lab in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "lab" } })) do
+    for _, name in pairs(lab.lab_inputs or {}) do
+      if name == item.name then return true end
+    end
+  end
+  return false
+end
+
 --- The items that spoil into this one, at its tier. Sorted keys.
 function spoilage.sources(key)
   local t, name, q = fp_util.parse_key(key)

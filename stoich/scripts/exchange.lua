@@ -57,6 +57,8 @@ function exchange.serialize_factory(f)
     id = f.id, name = f.name, icon = f.icon, kind = f.kind, copies = f.copies,
     lines = lines, anchors = pairs_of(f.anchors), splits = splits, external = key_list(f.external),
     sink_items = sink_items, scale = f.kind == "sink" and f.scale or nil, next_line_id = f.next_line_id, removed_keys = key_list(f.removed_keys),
+    -- seconds the factory holds each item that spoils
+    holds = f.holds and next(f.holds) and f.holds or nil,
   }
 end
 
@@ -207,7 +209,13 @@ function exchange.deserialize_factory(s, format)
         if quality then key = fp_util.base_key(key) end
         -- a void's item that spoils is burnt or left to spoil (before format 3: all of it went)
         local burnt = f.kind == "void" and (format < 3 or row.burnt == true) or nil
-        f.sink_items[#f.sink_items + 1] = { key = key, rate = sink and math.abs(num(row.rate) or 0) or nil, fluid = fluid, quality = quality, burnt = burnt }
+        -- a sink's row: typed as packs, not research; seconds on the way. An import's: percent it arrives at
+        local lab = nil
+        if sink and row.lab == false then lab = false end
+        local transit = sink and num(row.transit)
+        local fresh = f.kind == "import" and num(row.fresh)
+        f.sink_items[#f.sink_items + 1] = { key = key, rate = sink and math.abs(num(row.rate) or 0) or nil, fluid = fluid, quality = quality, burnt = burnt,
+          lab = lab, transit = transit and transit > 0 and transit or nil, fresh = fresh and math.max(0, math.min(100, fresh)) or nil }
       end
     end
     local scale = sink and num(s.scale)
@@ -244,6 +252,12 @@ function exchange.deserialize_factory(s, format)
     if str(k) then removed[k] = true end
   end
   if next(removed) then f.removed_keys = removed end
+  local holds = {}
+  for k, v in pairs(type(s.holds) == "table" and s.holds or {}) do
+    local key, seconds = item_key(k), num(v)
+    if key and seconds and seconds > 0 then holds[key] = seconds end
+  end
+  if next(holds) then f.holds = holds end
   return f
 end
 

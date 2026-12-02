@@ -63,17 +63,23 @@ function conditions.row_condition(f, item)
   return true
 end
 
---- Is a void's item burnt (nothing left of it) and not left to spoil? As its row says: the
---- row that names the item itself, else the first whose quality condition it meets.
-function conditions.row_burnt(f, item)
+--- The row of a void or import that stands for an item: the one that names it, else the
+--- first whose quality condition it meets.
+function conditions.row_of(f, item)
   local by_condition
   for _, row in ipairs(f.sink_items or {}) do
-    if row.key == item and not row.quality then return row.burnt == true end
-    if by_condition == nil and row.key and row.quality and conditions.matches_condition(item, fp_util.base_key(row.key), row.quality) then
-      by_condition = row.burnt == true
+    if row.key == item and not row.quality then return row end
+    if not by_condition and row.key and row.quality and conditions.matches_condition(item, fp_util.base_key(row.key), row.quality) then
+      by_condition = row
     end
   end
-  return by_condition or false
+  return by_condition
+end
+
+--- Is a void's item burnt (nothing left of it) and not left to spoil? As its row says.
+function conditions.row_burnt(f, item)
+  local row = conditions.row_of(f, item)
+  return row ~= nil and row.burnt == true
 end
 
 local function tiered(key)

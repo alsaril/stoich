@@ -243,7 +243,8 @@ local function save_state(player, d, ctx)
 end
 
 --- Update everything that depends on the balance without touching inputs.
-function editor.update_results(player, skip_split, skip_line)
+--- @param keep_items boolean? the items panel is updated in place (a field in it is being typed in)
+function editor.update_results(player, skip_split, skip_line, keep_items)
   local d = get_draft(player)
   local root = container(player)
   if not (d and root and root.valid) then return end
@@ -294,7 +295,9 @@ function editor.update_results(player, skip_split, skip_line)
   end
 
   local items = common.find(root, "stoich_items_box")
-  if items then editor_items.render(items, player, d, ctx) end
+  if items then
+    if keep_items then editor_items.refresh(items, d) else editor_items.render(items, player, d, ctx) end
+  end
   local pbox = common.find(root, "stoich_problems_box")
   if pbox then
     pbox.clear()
@@ -623,7 +626,44 @@ local function draft_quality(player)
 end
 
 -- A sink asks for an exact tier (a rate of "any quality" can't balance): its picker's.
-rows.targets.sink = { rows = list_items, field = "rate", changed = list_changed }
+-- A pack that spoils is typed as research: labs use packs by their freshness.
+rows.targets.sink = { rows = list_items, field = "rate", changed = list_changed,
+  columns = function(player)
+    local d = get_draft(player)
+    local saved = model.plan(d.plan).result
+    return {
+      { head = "row-lab", tooltip = "row-lab-tooltip",
+        applies = function(row) return spoilage.lab_pack(row.key) end,
+        cell = function(t, row, i, enabled)
+          local cell = t.add({ type = "flow", direction = "horizontal" })
+          cell.style.vertical_align = "center"
+          cell.add({ type = "checkbox", state = row.lab ~= false, enabled = enabled, tooltip = L("row-lab-tooltip"),
+            tags = { fp = "row_flag", mode = "sink", i = i, field = "lab", off = false } })
+          -- what the plan made of it (as saved: the draft isn't in the plan yet)
+          local lab = saved and saved.labs and d.factory.id and saved.labs[d.factory.id] and saved.labs[d.factory.id][row.key]
+          if lab and row.lab ~= false then
+            cell.add({ type = "label", caption = L("row-lab-packs", common.fresh_percent(lab.lost), fp_util.format_count(lab.factor, 3)),
+              style = "info_label", tooltip = L("row-lab-packs-tooltip") })
+          end
+        end },
+      -- what leaves for the labs or another planet is on the way for a while
+      { head = "row-transit", tooltip = "row-transit-tooltip",
+        applies = function(row) return spoilage.seconds(row.key) ~= nil end,
+        cell = function(t, row, i, enabled)
+          local cell = t.add({ type = "flow", direction = "horizontal" })
+          cell.style.vertical_align = "center"
+          common.number_field(cell, row.transit, { fp = "row_value", mode = "sink", i = i, field = "transit" },
+            { width = 60, enabled = enabled, tooltip = L("row-transit-tooltip") })
+          -- how fresh it arrives, with the plan as saved: the number for the other plan's import
+          local made = saved and saved.fresh and saved.fresh[row.key]
+          if made then
+            local lost = made.lost + (row.transit or 0) / spoilage.seconds(row.key)
+            local label = cell.add({ type = "label", caption = L("row-arrives", common.fresh_percent(lost)), tooltip = L("row-arrives-tooltip") })
+            label.style.font_color = common.fresh_color(lost)
+          end
+        end },
+    }
+  end }
 
 -- The items of a void or import: no rates (the plan balance sets them); a row can stand
 -- for tiers of its item (a comparator with the picker's tier).
@@ -633,6 +673,16 @@ rows.targets.boundary = { rows = list_items, changed = list_changed,
   spoils = function(player, row)
     if get_draft(player).factory.kind ~= "void" then return nil end
     return spoilage.result(row.key), spoilage.triggers(row.key) and not spoilage.result(row.key)
+  end,
+  -- what an import brings has been on the way: how fresh it arrives
+  columns = function(player)
+    if get_draft(player).factory.kind ~= "import" then return {} end
+    return { { head = "row-arrives-at", tooltip = "row-arrives-at-tooltip",
+      applies = function(row) return spoilage.seconds(row.key) ~= nil end,
+      cell = function(t, row, i, enabled)
+        common.number_field(t, row.fresh, { fp = "row_value", mode = "boundary", i = i, field = "fresh", max = 100, empty_at = 100 },
+          { width = 60, enabled = enabled, tooltip = L("row-arrives-at-tooltip") })
+      end } }
   end }
 
 -- Header handlers ---------------------------------------------------------------------------------
@@ -734,6 +784,21 @@ handlers.editor_external = with_draft(function(player, element, _, d)
   rebalance(player)
   editor.update_results(player)
 end)
+
+-- Seconds the factory holds an item that spoils (typed; a capture reads them).
+local function typed_hold(confirmed)
+  return with_draft(function(player, element, _, d)
+    local v = element.text == "" and 0 or fp_util.parse_number(element.text)
+    if not v then return end
+    local holds = d.factory.holds or {}
+    holds[element.tags.item] = v > 0 and v or nil
+    d.factory.holds = next(holds) and holds or nil
+    rebalance(player)
+    editor.update_results(player, nil, nil, not confirmed)
+  end)
+end
+
+handlers.editor_hold = { text = typed_hold(false), confirmed = typed_hold(true) }
 
 handlers.editor_delete_line = with_draft(function(player, element, _, d)
   model.remove_line(d.factory, element.tags.line)

@@ -71,9 +71,12 @@ local function shown_net(f, r)
     return net
   end
   local net = f.result and f.result.net or {}
-  if f.kind ~= "sink" or plan.sink_scale(f) == 1 then return net end
+  if f.kind ~= "sink" then return net end
+  -- a sink: at its scale, and the packs a row typed as research takes for it
+  local labs = r and r.labs and r.labs[f.id]
+  if plan.sink_scale(f) == 1 and not labs then return net end
   local scaled = {}
-  for key, v in pairs(net) do scaled[key] = v * plan.sink_scale(f) end
+  for key, v in pairs(net) do scaled[key] = v * plan.sink_scale(f) * (labs and labs[key] and labs[key].factor or 1) end
   return scaled
 end
 

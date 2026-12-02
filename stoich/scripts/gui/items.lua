@@ -158,7 +158,15 @@ local function rows_of(player, ctx)
     cell_label(T, L("producers-consumers", producers, consumers), W.share, { style = "info_label" })
     local info = ""
     if r.net[key] then info = L(r.net[key] > 0 and "net-output" or "net-input", fp_util.format_rate(math.abs(r.net[key]), ctx.unit, true)) end
-    cell_label(T, info, W.info)
+    -- an item that spoils: how fresh its makers send it out, and what costs it
+    local fresh = r.fresh and r.fresh[key]
+    if fresh then
+      local cell = cell_label(T, { "", L("fresh-at", common.fresh_percent(fresh.lost)), info ~= "" and "  " or "", info }, W.info,
+        { tooltip = common.fresh_tooltip(L("fresh-tooltip-plan"), fresh.why, names) })
+      cell.style.font_color = common.fresh_color(fresh.lost)
+    else
+      cell_label(T, info, W.info)
+    end
     if state.focus_item == key then B.focus = label end
     if open then B.sources(T, entry, indent) end
   end

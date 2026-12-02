@@ -871,6 +871,62 @@ function scanner.line_flow(line, force)
   return flow
 end
 
+--- Seconds one craft of a recipe line takes on its machines (their average): a product that
+--- spoils ages from the start of its craft. 0 when the line doesn't say how fast it is.
+local function craft_seconds(line, proto)
+  local energy = proto.energy or 0
+  if line.config then
+    local machine = line.config.machine and prototypes.entity[line.config.machine]
+    if not (machine and machine.crafting_categories) then return 0 end
+    local totals = modules.totals(machine, proto, modules.dialog_config(line.config), 0)
+    local speed = modules.crafting_speed(machine, line.config.machine_quality) * (1 + totals.speed / 100)
+    return speed > 0 and energy / speed or 0
+  end
+  if line.variants then
+    local sum, n = 0, 0
+    for _, v in ipairs(line.variants) do
+      if (v.speed or 0) > 0 then
+        sum = sum + v.n * energy / v.speed
+        n = n + v.n
+      end
+    end
+    if n > 0 then return sum / n end
+  end
+  return (line.speed or 0) > 0 and energy / line.speed or 0
+end
+
+--- What a line says of the freshness of what it makes (runtime: the recipe's prototype).
+--- @return table { counted = { [base key] = weight }? (the ingredients a product's freshness
+---   is the average of; nil: every input by its rate, as a custom line has no recipe),
+---   time = seconds a craft takes, made = { [base key] = "always" | share spoiled on top } }
+function scanner.line_fresh(line)
+  if line.kind ~= "recipe" then
+    -- mined, pumped, grown, spoiled into: fresh; a custom line: the average of what it takes
+    if line.kind == "custom" then return { time = 0, made = {} } end
+    return { counted = {}, time = 0, made = {} }
+  end
+  local proto = line.recipe and prototypes.recipe[line.recipe]
+  if not proto then return { time = 0, made = {} } end
+  local counted, made = {}, {}
+  for _, ing in ipairs(proto.ingredients or {}) do
+    if ing.type == "item" then
+      local key = fp_util.key("item", ing.name)
+      counted[key] = (counted[key] or 0) + ing.amount * (ing.spoil_weight or 1)
+    end
+  end
+  for _, product in ipairs(proto.products or {}) do
+    if product.type == "item" then
+      local key = fp_util.key("item", product.name)
+      if product.always_fresh or product.reset_freshness_on_craft then
+        made[key] = "always"
+      elseif (product.percent_spoiled or 0) > 0 and made[key] ~= "always" then
+        made[key] = product.percent_spoiled
+      end
+    end
+  end
+  return { counted = counted, time = craft_seconds(line, proto), made = made }
+end
+
 --- Do two flows differ (relative tolerance per item)?
 function scanner.flows_differ(a, b, tol)
   tol = tol or 1e-6
