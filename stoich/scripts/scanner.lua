@@ -731,6 +731,85 @@ function scanner.scan_entities(entities, force)
   return { lines = lines, idle = idle, generators = generators, production = production }
 end
 
+-- What carries items between machines: a capture counts what spoils on and in them.
+scanner.CARRIER_TYPES = { "transport-belt", "underground-belt", "splitter", "loader", "loader-1x1", "inserter", "container", "logistic-container" }
+
+--- Count the stacks of an inventory that spoil into `acc.stock`; with `where` ("used" or
+--- "made") their freshness too (spoiled share × count, to average).
+local function read_stack(acc, where, stack)
+  if not (stack and stack.valid_for_read) then return end
+  local key = fp_util.key("item", stack.name, tier_name(stack.quality))
+  if acc.spoils[key] == nil then acc.spoils[key] = spoilage.seconds(key) ~= nil end
+  if not acc.spoils[key] then return end
+  acc.stock[key] = (acc.stock[key] or 0) + stack.count
+  if where then
+    local w = acc[where][key] or { n = 0, lost = 0 }
+    w.n = w.n + stack.count
+    w.lost = w.lost + stack.count * stack.spoil_percent
+    acc[where][key] = w
+  end
+end
+
+local function read_inventory(acc, where, inventory)
+  if not (inventory and inventory.valid) or inventory.is_empty() then return end
+  for i = 1, #inventory do read_stack(acc, where, inventory[i]) end
+end
+
+local function read_counts(acc, contents)
+  for _, c in ipairs(contents or {}) do
+    local key = fp_util.key("item", c.name, tier_name(c.quality))
+    if acc.spoils[key] == nil then acc.spoils[key] = spoilage.seconds(key) ~= nil end
+    if acc.spoils[key] then acc.stock[key] = (acc.stock[key] or 0) + c.count end
+  end
+end
+
+--- What spoils in captured machines and around them, as it is at this tick (runtime): how
+--- much of each item is there, and how fresh it is where machines use it (their input and
+--- fuel slots) and where they make it (their output slots).
+--- @param entities LuaEntity[] the captured machines
+--- @param surface LuaSurface? with `areas`: belts, inserters and chests there are counted too
+--- @return table? { tick, stock = { [key] = items }, used = { [key] = share spoiled },
+---   made = { [key] = share spoiled } }; nil when nothing there spoils
+function scanner.read_stock(entities, surface, areas, force)
+  local acc = { stock = {}, used = {}, made = {}, spoils = {} }
+  local inv = defines.inventory
+  for _, entity in ipairs(entities) do
+    if entity.valid and production_type[entity.type] then
+      if entity.type == "agricultural-tower" then
+        read_inventory(acc, "used", entity.get_inventory(inv.agricultural_tower_input))
+        read_inventory(acc, "made", entity.get_inventory(inv.agricultural_tower_output))
+      elseif entity.type ~= "mining-drill" and entity.type ~= "offshore-pump" then
+        read_inventory(acc, "used", entity.get_inventory(inv.crafter_input))
+        read_inventory(acc, "made", entity.get_inventory(inv.crafter_output))
+      end
+      if entity.burner then read_inventory(acc, "used", entity.get_fuel_inventory()) end
+    end
+  end
+  local seen = {}
+  for _, area in ipairs(surface and areas or {}) do
+    for _, entity in ipairs(surface.find_entities_filtered({ area = area, type = scanner.CARRIER_TYPES, force = force })) do
+      local id = entity.unit_number
+      if entity.valid and not (id and seen[id]) then
+        if id then seen[id] = true end
+        if entity.type == "inserter" then
+          read_stack(acc, nil, entity.held_stack)
+        elseif entity.type == "container" or entity.type == "logistic-container" then
+          local chest = entity.get_inventory(inv.chest)
+          if chest and chest.valid and not chest.is_empty() then read_counts(acc, chest.get_contents()) end
+        else
+          for i = 1, entity.get_max_transport_line_index() do read_counts(acc, entity.get_transport_line(i).get_contents()) end
+        end
+      end
+    end
+  end
+  if next(acc.stock) == nil then return nil end
+  local out = { tick = game.tick, stock = acc.stock, used = {}, made = {} }
+  for _, where in ipairs({ "used", "made" }) do
+    for key, w in pairs(acc[where]) do out[where][key] = w.lost / w.n end
+  end
+  return out
+end
+
 --- Find production entities again in saved areas (for Rescan).
 function scanner.find_in_areas(surface, areas, force)
   local seen, out = {}, {}

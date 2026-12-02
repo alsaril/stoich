@@ -6,6 +6,7 @@ local solver = require("scripts.solver")
 local model = require("scripts.model")
 local plan = require("scripts.plan")
 local scanner = require("scripts.scanner")
+local spoilage = require("scripts.spoilage")
 
 local draft = {}
 
@@ -146,7 +147,71 @@ function draft.from_scan(scan, source)
   for item in pairs(probe.suggested_external) do f.external[item] = true end
   draft.prefill_splits(f)
   f.main_product = main
+  draft.read_holds(f, scan.stock)
   return f
+end
+
+--- Seconds a captured factory holds each item that spoils, from what the capture read
+--- (scanner.read_stock), kept as `f.read` (the editor shows it next to what is planned).
+--- An item the factory makes starts as fresh as its recipe makes it of its ingredients as
+--- they were read at the machines; where its machines use it, it was read again: the
+--- difference is the time it waited between the two, whatever held it. For what only comes
+--- in or goes out: what is there ÷ what flows at the built counts (and for what goes out, no
+--- less than it had waited where it was made).
+function draft.read_holds(f, stock)
+  if not stock then return end
+  local counts = {}
+  for _, line in ipairs(plan.solvable_lines(f)) do counts[line.id] = line.count end
+  local lines = plan.fresh_lines(plan.solvable_lines(f), counts)
+  local made, used = {}, {}
+  for _, line in ipairs(lines) do
+    for key, v in pairs(line.rate) do
+      if v > 0 then made[key] = (made[key] or 0) + v else used[key] = (used[key] or 0) - v end
+    end
+  end
+  --- What an item has lost as its lines make it, of ingredients as fresh as they were read.
+  local function created(key)
+    local seconds = spoilage.seconds(key)
+    local sum = 0
+    for _, line in ipairs(lines) do
+      local v = line.rate[key]
+      if v and v > 0 and line.made[key] ~= "always" then
+        local lost, weight = 0, 0
+        for k, x in pairs(line.rate) do
+          local w = x < 0 and spoilage.seconds(k) and (line.counted and (line.counted[k] or 0) or -x) or 0
+          if w > 0 then
+            lost = lost + w * (stock.used[k] or 0)
+            weight = weight + w
+          end
+        end
+        lost = (weight > 0 and lost / weight or 0) + (line.time or 0) / seconds + (type(line.made[key]) == "number" and line.made[key] or 0)
+        sum = sum + lost * v / made[key]
+      end
+    end
+    return sum
+  end
+  local keys = {}
+  for key in pairs(stock.stock) do
+    if made[key] or used[key] then keys[#keys + 1] = key end
+  end
+  table.sort(keys)
+  local holds = {}
+  for _, key in ipairs(keys) do
+    local T = spoilage.seconds(key)
+    local through = math.max(made[key] or 0, used[key] or 0)
+    local seconds = through > 0 and stock.stock[key] / through or 0
+    if made[key] and used[key] and stock.used[key] then
+      -- (fresher where it is used than as it is made: most of it comes from outside)
+      local between = (stock.used[key] - created(key)) * T
+      if between >= 0 then seconds = between end
+    elseif made[key] and stock.made[key] then
+      seconds = math.max(seconds, (stock.made[key] - created(key)) * T)
+    end
+    seconds = math.floor(seconds * 10 + 0.5) / 10
+    if seconds > 0 then holds[key] = seconds end
+  end
+  f.holds = next(holds) and holds or nil
+  f.read = { tick = stock.tick, stock = stock.stock, used = stock.used, made = stock.made }
 end
 
 --- A sink with the fuel of the selected generators prefilled at rate 0.
@@ -446,6 +511,8 @@ function draft.apply_rescan(f, scan)
       stats.added = stats.added + 1
     end
   end
+  -- what it holds, read again
+  draft.read_holds(f, scan.stock)
   return stats
 end
 
@@ -459,6 +526,7 @@ function draft.recapture(f, captured)
   f.external = captured.external
   f.source = captured.source
   f.next_line_id = captured.next_line_id
+  f.holds, f.read = captured.holds, captured.read
   f.removed_keys = nil
   if not f.icon then f.icon = captured.icon end
   return f

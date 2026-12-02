@@ -6,6 +6,10 @@
 -- Each cell is one kind of machine in an area of its own. What a burner used is counted in
 -- joules (fuel put in, less what is left in the slot and in the fire), so a short run reads
 -- it to a fraction of an item.
+--
+-- The chain is two biochambers with a belt between them: the first makes more mash than
+-- the inserters carry, so mash waits in its output. Stoich's capture of it (the debug
+-- interface's capture: holds, freshness) is set against the stacks themselves.
 
 local SURFACE = "stoich-capture"
 local OUT = "stoich-capture/"
@@ -13,6 +17,9 @@ local D = "stoich-debug"
 local SETUP = 2
 local FROM, TO = 36060, 36060 + 6 * 18000 -- after two growth times of a plant, six more
 local TOLERANCE = 0.01
+local CHAIN_AT = 143760 -- the chain is read here: 2 s after its nutrients were last taken
+local CHAIN_AREA = { { 45, 5 }, { 64, 11 } }
+local CHAIN_POINTS = 2.5 -- pass: freshness within this many points
 
 local function surface() return game.surfaces[SURFACE] end
 local function say(fmt, ...) storage.report[#storage.report + 1] = select("#", ...) > 0 and string.format(fmt, ...) or fmt end
@@ -36,6 +43,35 @@ local function cell(name, e, opts)
   return c
 end
 
+--- An inserter that takes from one side and gives to the other.
+local function inserter(name, x, y, from_x, filter)
+  local e = place(name, x, y)
+  for _, d in ipairs({ defines.direction.east, defines.direction.west }) do
+    e.direction = d
+    if math.abs(e.pickup_position.x - from_x) < math.abs(e.drop_position.x - from_x) then break end
+  end
+  if filter then
+    e.use_filters = true
+    e.set_filter(1, filter)
+  end
+  return e
+end
+
+--- Two biochambers: yumako into mash, then over a belt, mash into nutrients.
+local function chain()
+  place("substation", 38, 12)
+  place("substation", 54, 12)
+  local a = place("biochamber", 48, 8, { recipe = "yumako-processing" })
+  local b = place("biochamber", 61, 8, { recipe = "nutrients-from-yumako-mash" })
+  inserter("fast-inserter", 50, 8, 49, "yumako-mash")
+  for x = 51, 58 do surface().create_entity({ name = "transport-belt", position = { x, 8 }, direction = defines.direction.east, force = "player" }) end
+  inserter("fast-inserter", 59, 8, 58)
+  local ca = cell("chain: mash", a, { feed = { yumako = 20 }, fuel = "nutrients", take = { "yumako-seed" } })
+  local cb = cell("chain: nutrients", b, { fuel = "nutrients", take = { "nutrients" } })
+  ca.chain, cb.chain, cb.take_every = true, true, 180
+  storage.chain = { a = a, b = b }
+end
+
 local function setup()
   storage.report, storage.cells = {}, {}
   local s = game.create_surface(SURFACE)
@@ -52,6 +88,7 @@ local function setup()
   place("substation", 20, 12)
   place("substation", 30, 24)
   place("substation", 38, 35)
+  chain()
 
   -- burners
   cell("stone furnace on coal", place("stone-furnace", 4, 4), { feed = { ["iron-ore"] = 20 }, fuel = "coal", take = { "iron-plate" } })
@@ -115,7 +152,7 @@ local function tend(counting)
       end
     end
     local out = e.get_output_inventory()
-    for _, name in ipairs(c.take) do
+    for _, name in ipairs((not c.take_every or storage.t % c.take_every == 0) and c.take or {}) do
       local n = out and out.get_item_count(name) or 0
       if n > 0 then
         out.remove({ name = name, count = n })
@@ -148,10 +185,83 @@ end
 -- products that come by chance (2% of a yumako is a seed)
 local ROLLED = { ["yumako-seed"] = true }
 
+--- The average of what the stacks of an item in an inventory have lost (0 to 1), and how many.
+local function stacks_lost(inv, name)
+  local n, lost = 0, 0
+  for i = 1, #inv do
+    local s = inv[i]
+    if s.valid_for_read and s.name == name then
+      n = n + s.count
+      lost = lost + s.count * s.spoil_percent
+    end
+  end
+  return n > 0 and lost / n or nil, n
+end
+
+local function points(label, game_lost, stoich_lost)
+  if not (game_lost and stoich_lost) then
+    say("  %-44s the game %s   Stoich %s   NOT READ", label, tostring(game_lost), tostring(stoich_lost))
+    storage.failed = (storage.failed or 0) + 1
+    return
+  end
+  local off = 100 * (stoich_lost - game_lost)
+  local ok = math.abs(off) <= CHAIN_POINTS
+  if not ok then storage.failed = (storage.failed or 0) + 1 end
+  say("  %-44s the game %6.2f%%   Stoich %6.2f%%   %+5.2f points  %s", label, 100 * (1 - game_lost), 100 * (1 - stoich_lost), -off, ok and "ok" or "OFF")
+end
+
+--- The chain as Stoich captures it, against its stacks.
+local function chain_check()
+  local a, b = storage.chain.a, storage.chain.b
+  local chain_report = {}
+  local report = storage.report
+  storage.report = chain_report
+  say("")
+  say("== the chain: yumako -> mash -> belt -> nutrients (freshness; pass: within %g points)", CHAIN_POINTS)
+  local MASH, NUTRIENTS, YUMAKO = "item/yumako-mash", "item/nutrients", "item/yumako"
+  -- (the chambers burn nutrients the script gives them: not the block's own)
+  local f = remote.call(D, "capture", SURFACE, CHAIN_AREA, { NUTRIENTS })
+  for _, line in ipairs(f.lines) do
+    say("  captured: %s %s on %s x%s", line.kind, tostring(line.recipe), tostring(line.machine), tostring(line.count))
+  end
+  say("  balance: %s", f.result.status)
+  local read = f.read or { stock = {}, used = {}, made = {} }
+  for _, key in ipairs({ YUMAKO, MASH, NUTRIENTS }) do
+    say("  %-18s here %5s   read %s where made, %s where used   held %s s", key:sub(6), tostring(read.stock[key]),
+      read.made[key] and string.format("%.2f%%", 100 * (1 - read.made[key])) or "-",
+      read.used[key] and string.format("%.2f%%", 100 * (1 - read.used[key])) or "-", tostring(f.holds and f.holds[key] or 0))
+  end
+  -- the stacks themselves
+  local mash_in = stacks_lost(b.get_inventory(defines.inventory.crafter_input), "yumako-mash")
+  local mash_out = stacks_lost(a.get_output_inventory(), "yumako-mash")
+  local nutrients_out, n = stacks_lost(b.get_output_inventory(), "nutrients")
+  local fresh = f.result.fresh or {}
+  say("  spoil_percent as the game gives it: mash in the taker's slot %s", tostring(mash_in))
+  points("mash where the first chamber makes it", mash_out, read.made[MASH])
+  points("mash where the second chamber uses it", mash_in, fresh[MASH] and fresh[MASH].lost)
+  -- nutrients start as fresh as the mash they are made of, less their craft's own time
+  local recipe = b.get_recipe()
+  local craft = recipe.energy / b.crafting_speed
+  local planned = fresh[MASH] and (fresh[MASH].lost + craft / (prototypes.item.nutrients.get_spoil_ticks() / 60))
+  points(string.format("nutrients as made (%d in the slot)", n or 0), nutrients_out, planned)
+  -- what the belt's stock would say at the built counts
+  local line_mash
+  for _, line in ipairs(f.lines) do
+    if (line.flow[MASH] or 0) > 0 then line_mash = line end
+  end
+  if line_mash and read.stock[MASH] then
+    say("  mash: %d here / %.2f a second the chambers could make = %.1f s; read at the machines: %s s", read.stock[MASH], line_mash.flow[MASH] * line_mash.count,
+      read.stock[MASH] / (line_mash.flow[MASH] * line_mash.count), tostring(f.holds and f.holds[MASH]))
+  end
+  storage.chain_report = chain_report
+  storage.report = report
+end
+
 local function finish()
   local seconds = (TO - FROM) / 60
   say("Stoich's capture against the machines, over %d s (pass: within %g%%)", seconds, TOLERANCE * 100)
   for _, c in ipairs(storage.cells) do
+   if not c.chain then
     say("")
     say("== " .. c.name)
     local scan = remote.call(D, "scan", SURFACE, c.area)
@@ -176,7 +286,10 @@ local function finish()
       if c.name:find("drill") then compare("iron-ore", (storage.drill_ore or 0) / seconds, line.flow["item/iron-ore"] or 0) end
       if line.kind == "plant" then compare("yumako-seed planted", (c.seeds_start - c.entity.get_item_count("yumako-seed") + (c.seeds_in or 0)) / seconds, -(line.flow["item/yumako-seed"] or 0)) end
     end
+   end
   end
+  for _, line in ipairs(storage.chain_report or { "", "== the chain: NOT READ" }) do say("%s", line) end
+  if not storage.chain_report then storage.failed = (storage.failed or 0) + 1 end
   say("")
   say(storage.failed and ("FAILED: " .. storage.failed .. " off") or "ALL WITHIN TOLERANCE")
 end
@@ -186,6 +299,7 @@ script.on_event(defines.events.on_tick, function()
   local t = storage.t
   local ok, err = pcall(function()
     if t == SETUP then setup() end
+    if t == CHAIN_AT then chain_check() end
     if t > SETUP and t <= TO and t % 60 == 0 then
       -- seeds put in during the window count as planted
       local before = {}

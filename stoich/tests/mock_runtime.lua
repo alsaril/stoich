@@ -467,6 +467,8 @@ function mock.recipe_protos()
     proto("transport-belt", { energy = 0.5, categories = { "crafting" }, ingredients = { I("iron-plate", 1), I("iron-gear-wheel", 1) }, products = { P("item", "transport-belt", 2) } }),
     proto("fast-transport-belt", { energy = 0.5, categories = { "crafting" }, ingredients = { I("iron-gear-wheel", 5), I("transport-belt", 1) }, products = { P("item", "fast-transport-belt", 1) } }),
     proto("express-transport-belt", { energy = 0.5, categories = { "crafting" }, ingredients = { I("iron-gear-wheel", 10), I("fast-transport-belt", 1) }, products = { P("item", "express-transport-belt", 1) } }),
+    proto("yumako-processing", { energy = 1, categories = { "crafting" }, ingredients = { I("yumako", 1) }, products = { P("item", "yumako-mash", 2) } }),
+    proto("nutrients-from-yumako-mash", { energy = 2, categories = { "crafting" }, ingredients = { I("yumako-mash", 4) }, products = { P("item", "nutrients", 6) } }),
     -- as the recycler mod makes them: hidden, a quarter of the ingredients back
     proto("copper-cable-recycling", { energy = 0.03125, categories = { "recycling" }, hidden = true, ingredients = { I("copper-cable", 1) },
       products = { { type = "item", name = "copper-plate", amount = 0, extra_count_fraction = 0.125 } } }),
@@ -602,7 +604,7 @@ function mock.reset(opts)
   entities["steel-chest"] = proto("steel-chest", { type = "container", get_inventory_size = function() return 48 end })
   entities["requester-chest"] = proto("requester-chest", { type = "logistic-container", get_inventory_size = function() return 48 end })
   entities["lab"] = proto("lab", { type = "lab", lab_inputs = { "automation-science-pack", "agricultural-science-pack" } })
-  defines.inventory = { chest = 1 }
+  defines.inventory = { chest = 1, crafter_input = 2, crafter_output = 3, agricultural_tower_input = 4, agricultural_tower_output = 5, fuel = 6 }
   prototypes = {
     item = items, fluid = fluids, recipe = recipes, entity = entities, virtual_signal = { ["signal-A"] = proto("signal-A"), ["signal-trash-bin"] = proto("signal-trash-bin"),
       ["signal-input"] = proto("signal-input"), ["signal-output"] = proto("signal-output") },
@@ -888,6 +890,39 @@ local function module_inventory(size, list)
   })
 end
 
+--- An inventory of stacks: { { name, count, spoiled = share?, quality = tier? } }.
+function mock.inventory(list)
+  local inv = { valid = true }
+  for i, s in ipairs(list or {}) do
+    inv[i] = { valid_for_read = true, name = s.name, count = s.count, spoil_percent = s.spoiled or 0, quality = prototypes.quality[s.quality or "normal"] }
+  end
+  function inv.is_empty() return #(list or {}) == 0 end
+  function inv.get_contents()
+    local out = {}
+    for i, s in ipairs(list or {}) do out[i] = { name = s.name, count = s.count, quality = s.quality or "normal" } end
+    return out
+  end
+  return inv
+end
+
+--- What carries items: a belt (its two lanes hold `stacks`), an inserter (holding the first
+--- of them) or a chest.
+function mock.carrier(type, x, y, stacks)
+  local inv = mock.inventory(stacks)
+  local e = { valid = true, type = type, name = type, position = { x = x, y = y }, unit_number = next_unit, surface = mock.surface }
+  if type == "inserter" then
+    e.held_stack = inv[1] or { valid_for_read = false }
+  elseif type == "container" then
+    e.get_inventory = function(index) return index == defines.inventory.chest and inv or nil end
+  else
+    e.get_max_transport_line_index = function() return 2 end
+    e.get_transport_line = function(i) return i == 1 and inv or mock.inventory({}) end
+  end
+  next_unit = next_unit + 1
+  mock.surface.entities[#mock.surface.entities + 1] = e
+  return e
+end
+
 function mock.crafter(type, name, recipe_name, x, y, opts)
   opts = opts or {}
   local r = recipe_name and mock.force.recipes[recipe_name] or nil
@@ -918,6 +953,11 @@ function mock.crafter(type, name, recipe_name, x, y, opts)
       get_module_inventory = function() return binv end }
   end
   e.get_beacons = function() return beacons end
+  -- opts.input, opts.output, opts.fuel_stacks: what is in its slots (mock.inventory's stacks)
+  local slots = { [defines.inventory.crafter_input] = mock.inventory(opts.input), [defines.inventory.crafter_output] = mock.inventory(opts.output) }
+  e.get_inventory = function(index) return slots[index] end
+  local fuel_slots = mock.inventory(opts.fuel_stacks)
+  e.get_fuel_inventory = function() return e.burner and fuel_slots or nil end
   next_unit = next_unit + 1
   e.surface.entities[#e.surface.entities + 1] = e
   return e
@@ -937,7 +977,8 @@ function mock.tower(x, y, plants)
     for i = 1, plants[name] do owned[#owned + 1] = mock.plant(name, x + i, y + #owned) end
   end
   local e = { valid = true, type = "agricultural-tower", name = "agricultural-tower", position = { x = x, y = y }, unit_number = next_unit,
-    prototype = prototypes.entity["agricultural-tower"], surface = mock.surface, quality = prototypes.quality.normal, owned_plants = owned }
+    prototype = prototypes.entity["agricultural-tower"], surface = mock.surface, quality = prototypes.quality.normal, owned_plants = owned,
+    get_inventory = function() return mock.inventory({}) end }
   next_unit = next_unit + 1
   mock.surface.entities[#mock.surface.entities + 1] = e
   return e

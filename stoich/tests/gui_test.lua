@@ -2472,8 +2472,8 @@ t.test("gui: what spoils shows how fresh it is: seconds held, research rows, the
   t.truthy(field.valid, "typing doesn't rebuild the panel")
   t.eq(draft_of(p).factory.holds["item/bioflux"], 720)
   local items = mock.named(scr(p), "stoich_items_table")
-  t.eq(items["fresh:item/agricultural-science-pack"].caption, "90%")
-  t.eq(items["fresh:item/bioflux"].caption, "90%")
+  t.eq(items["fresh:item/agricultural-science-pack"].stoich_fresh.caption, "90%")
+  t.eq(items["fresh:item/bioflux"].stoich_fresh.caption, "90%")
   mock.click(p, mock.named(scr(p), "stoich_save"))
   -- the labs take packs by their freshness: 1 / 0.9 of them
   t.near(result().fresh["item/agricultural-science-pack"].lost, 0.1, 1e-9)
@@ -2533,6 +2533,68 @@ t.test("gui: what spoils shows how fresh it is: seconds held, research rows, the
   t.eq(exchange.deserialize_factory(exchange.serialize_factory(saved)).holds["item/bioflux"], 30)
   local s = exchange.deserialize_factory(exchange.serialize_factory(model_of().get(sink.id)))
   t.eq(s.sink_items[1].lab, false) t.eq(s.sink_items[1].transit, 360)
+end)
+
+t.test("gui: a capture reads what the block holds: its machines' slots, belts, hands and chests", function()
+  local p = boot()
+  -- two machines mash yumako, one makes nutrients of the mash
+  local machines = {
+    mock.crafter("assembling-machine", "assembling-machine-2", "yumako-processing", 0, 0,
+      { input = { { name = "yumako", count = 10, spoiled = 0.2 } }, output = { { name = "yumako-mash", count = 4, spoiled = 0.1 } } }),
+    mock.crafter("assembling-machine", "assembling-machine-2", "yumako-processing", 3, 0,
+      { input = { { name = "yumako", count = 10, spoiled = 0.2 } } }),
+    mock.crafter("assembling-machine", "assembling-machine-2", "nutrients-from-yumako-mash", 6, 0,
+      { input = { { name = "yumako-mash", count = 8, spoiled = 0.3 } }, output = { { name = "nutrients", count = 6, spoiled = 0.35 }, { name = "iron-plate", count = 5 } } }),
+  }
+  mock.carrier("transport-belt", 1, 2, { { name = "yumako", count = 12 }, { name = "yumako-mash", count = 6 }, { name = "iron-plate", count = 3 } })
+  mock.carrier("inserter", 2, 2, { { name = "yumako-mash", count = 2 } })
+  mock.carrier("container", 8, 2, { { name = "nutrients", count = 30 } })
+  mock.carrier("container", 300, 2, { { name = "nutrients", count = 1000 } }) -- outside the area
+  capture(p, machines)
+  local f = draft_of(p).factory
+  t.eq(f.result.status, "EXACT")
+  -- mash is made and used here: made of yumako read at 80% in a craft of 1.33 s it starts at
+  -- 79.3%, and it was read at 70% where it is used: 9.3 points of its 180 s
+  t.near(f.holds["item/yumako-mash"], 16.7, 1e-9)
+  -- yumako comes in: 32 lie here (machines and belt), 1.5 a second go through
+  t.near(f.holds["item/yumako"], 21.3, 1e-9)
+  -- nutrients go out: 36 here, 2.25 a second (more than the 12 s they had waited where they are made)
+  t.near(f.holds["item/nutrients"], 16, 1e-9)
+  t.eq(f.holds["item/iron-plate"], nil)
+  t.near(f.read.used["item/yumako"], 0.2, 1e-9)
+  t.near(f.read.stock["item/yumako-mash"], 20, 1e-9)
+  -- the yumako was read at 80% where it is used; the plan has it nearly fresh: a button
+  -- takes the difference as time before the block
+  local items = mock.named(scr(p), "stoich_items_table")
+  t.eq(items["fresh:item/yumako"].stoich_fresh.caption, "99.4%")
+  local gap = mock.find(scr(p), "editor_hold_gap", { item = "item/yumako" })
+  t.truthy(gap, "less fresh here than planned")
+  t.eq(mock.find(scr(p), "editor_hold_gap", { item = "item/nutrients" }), nil, "nothing read where nutrients are used")
+  mock.click(p, gap)
+  t.near(f.holds["item/yumako"], 720, 0.05)
+  items = mock.named(scr(p), "stoich_items_table")
+  t.eq(items["fresh:item/yumako"].stoich_fresh.caption, "80%")
+  t.eq(mock.find(scr(p), "editor_hold_gap", { item = "item/yumako" }), nil, "explained")
+  -- and the mash is where it was read
+  t.eq(items["fresh:item/yumako-mash"].stoich_fresh.caption, "70%")
+  t.eq(mock.find(scr(p), "editor_hold_gap", { item = "item/yumako-mash" }), nil)
+  mock.click(p, mock.named(scr(p), "stoich_save"))
+  -- Rescan reads again
+  local saved
+  for _, id in ipairs(model_of().factory_ids("nauvis")) do saved = model_of().get(id) end
+  t.near(saved.holds["item/yumako"], 720, 0.05)
+  click(p, "fac_edit", { id = saved.id })
+  click(p, "editor_rescan")
+  t.near(draft_of(p).factory.holds["item/yumako"], 21.3, 1e-9)
+  -- what was read stays with the factory, not in its string
+  local exchange = require("scripts.exchange")
+  local back = exchange.deserialize_factory(exchange.serialize_factory(saved))
+  t.eq(back.read, nil)
+  t.near(back.holds["item/yumako-mash"], 16.7, 1e-9)
+  -- a capture of machines with nothing that spoils reads nothing
+  local q = boot()
+  capture(q, oil_build())
+  t.eq(draft_of(q).factory.holds, nil) t.eq(draft_of(q).factory.read, nil)
 end)
 
 t.test("gui: suggested fixes list the imports first", function()

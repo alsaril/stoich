@@ -296,7 +296,7 @@ function editor.update_results(player, skip_split, skip_line, keep_items)
 
   local items = common.find(root, "stoich_items_box")
   if items then
-    if keep_items then editor_items.refresh(items, d) else editor_items.render(items, player, d, ctx) end
+    if keep_items then editor_items.refresh(items, d, ctx) else editor_items.render(items, player, d, ctx) end
   end
   local pbox = common.find(root, "stoich_problems_box")
   if pbox then
@@ -800,6 +800,19 @@ end
 
 handlers.editor_hold = { text = typed_hold(false), confirmed = typed_hold(true) }
 
+-- The capture read an item less fresh at the machines than the plan has it: the seconds
+-- that explain it (time before the factory that no capture saw) go to what it holds.
+handlers.editor_hold_gap = with_draft(function(player, element, _, d)
+  local key = element.tags.item
+  local gap = editor_items.gap(d, key)
+  if not gap then return end
+  local holds = d.factory.holds or {}
+  holds[key] = math.floor(((holds[key] or 0) + gap) * 10 + 0.5) / 10
+  d.factory.holds = holds
+  rebalance(player)
+  editor.update_results(player)
+end)
+
 handlers.editor_delete_line = with_draft(function(player, element, _, d)
   model.remove_line(d.factory, element.tags.line)
   rebalance(player)
@@ -824,6 +837,7 @@ handlers.editor_rescan = function(player)
   end
   local entities = scanner.find_in_areas(surface, source.areas, player.force)
   local scan = scanner.scan_entities(entities, player.force)
+  scan.stock = scanner.read_stock(entities, surface, source.areas, player.force)
   local stats = draft.apply_rescan(d.factory, scan)
   rebalance(player)
   d.notice = L("rescan-done", stats.updated, stats.added, stats.missing)

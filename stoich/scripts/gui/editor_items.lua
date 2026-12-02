@@ -40,20 +40,46 @@ local function fresh_of(d, key)
   return freshness.lost_in(entry, plan_fresh), why
 end
 
-local function set_fresh(label, d, key)
+--- The seconds that would explain what a capture read: an item less fresh where the
+--- factory's machines use it than the plan has it there (by a point or more). nil: none.
+function editor_items.gap(d, key)
+  local read = d.factory.read and d.factory.read.used[key]
+  local lost = fresh_of(d, key)
+  local seconds = spoilage.seconds(key)
+  if not (read and lost and seconds) or read - lost < 0.01 then return nil end
+  return (read - lost) * seconds
+end
+
+local function set_fresh(cell, d, key, enabled)
   local lost, why = fresh_of(d, key)
+  local label = cell.stoich_fresh
   label.caption = lost and common.fresh_percent(lost) or "?"
   label.style.font_color = lost and common.fresh_color(lost) or common.GREY
-  label.tooltip = lost and common.fresh_tooltip(L("fresh-tooltip"), why) or L("fresh-unknown")
+  local tooltip = lost and common.fresh_tooltip(L("fresh-tooltip"), why) or L("fresh-unknown")
+  -- what the capture read at the machines, next to what is planned
+  local read = d.factory.read
+  if read and (read.used[key] or read.made[key]) then
+    tooltip = { "", tooltip, "\n\n", L("fresh-read", common.time_ago(read.tick)) }
+    if read.made[key] then tooltip[#tooltip + 1] = { "", "\n", L("fresh-read-made", common.fresh_percent(read.made[key])) } end
+    if read.used[key] then tooltip[#tooltip + 1] = { "", "\n", L("fresh-read-used", common.fresh_percent(read.used[key])) } end
+  end
+  label.tooltip = tooltip
+  local gap = editor_items.gap(d, key)
+  if cell.stoich_gap then cell.stoich_gap.destroy() end
+  if gap then
+    cell.add({ type = "sprite-button", name = "stoich_gap", style = "mini_button", sprite = "utility/add", enabled = enabled,
+      tooltip = L("fresh-gap-tooltip", common.fresh_percent(read.used[key]), common.fresh_percent(lost), fp_util.format_count(gap, 0)),
+      tags = { fp = "editor_hold_gap", item = key } })
+  end
 end
 
 --- The freshness cells again, in place (a field being typed in keeps its focus).
-function editor_items.refresh(box, d)
+function editor_items.refresh(box, d, ctx)
   local t = box.stoich_items_table
   if not t then return end
   for _, child in ipairs(t.children) do
     local name = child.name or ""
-    if name:sub(1, 6) == "fresh:" then set_fresh(child, d, name:sub(7)) end
+    if name:sub(1, 6) == "fresh:" then set_fresh(child, d, name:sub(7), ctx.can_edit) end
   end
 end
 
@@ -117,10 +143,12 @@ function editor_items.render(box, player, d, ctx)
     end
     common.number_field(t, f.holds and f.holds[key] or nil, { fp = "editor_hold", item = key },
       { width = 60, enabled = ctx.can_edit, tooltip = L("col-held-tooltip") })
-    local label = t.add({ type = "label", name = "fresh:" .. key })
+    local cell = t.add({ type = "flow", name = "fresh:" .. key, direction = "horizontal" })
+    cell.style.vertical_align = "center"
+    local label = cell.add({ type = "label", name = "stoich_fresh" })
     label.style.minimal_width = 50
     label.style.horizontal_align = "right"
-    set_fresh(label, d, key)
+    set_fresh(cell, d, key, ctx.can_edit)
   end
   local quality = plan.has_quality(d.plan) or conditions.factory_has_quality(f)
   d.items_open = d.items_open or {}

@@ -220,6 +220,8 @@ local function capture(event)
   end
   local scan = scanner.scan_entities(event.entities, player.force)
   local area = { left_top = { x = event.area.left_top.x, y = event.area.left_top.y }, right_bottom = { x = event.area.right_bottom.x, y = event.area.right_bottom.y } }
+  -- what spoils there, as it is now: the seconds the factory holds each item
+  scan.stock = scanner.read_stock(event.entities, event.surface, { area }, player.force)
   local source = { surface_index = event.surface.index, areas = { area } }
   -- a capture goes to the plan of the surface it was made on
   local key = event.surface.name
@@ -472,6 +474,20 @@ if debug_setting and debug_setting.value then
       local force = game.forces.player
       local entities = game.surfaces[surface_name].find_entities_filtered({ area = area, type = types, force = force })
       return scanner.scan_entities(entities, force)
+    end,
+    --- A capture of an area as a player's would be, without one: the factory it makes, with
+    --- what the machines hold (holds, read) and its balance (result.fresh).
+    --- @param external string[]? keys marked External as well (as the player would)
+    capture = function(surface_name, area, external)
+      local force = game.forces.player
+      local surface = game.surfaces[surface_name]
+      local entities = surface.find_entities_filtered({ area = area, type = scanner.PRODUCTION_TYPES, force = force })
+      local scan = scanner.scan_entities(entities, force)
+      scan.stock = scanner.read_stock(entities, surface, { area }, force)
+      local f = draft.from_scan(scan, { surface_index = surface.index, areas = { area } })
+      for _, key in ipairs(external or {}) do f.external[key] = true end
+      plan.balance_factory(f)
+      return f
     end,
     --- Names of the surfaces that have a plan.
     plan_keys = function()

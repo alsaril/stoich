@@ -134,9 +134,20 @@ function plan.block_freshness(factory, result)
   for i, line in ipairs(lines) do flows[i] = line.flow end
   local spoil = plan.spoil_times(flows)
   if not spoil then return nil end
+  local inflow = {}
+  for key, v in pairs(result.net) do
+    if v < 0 then inflow[key] = -v end
+  end
+  return freshness.block(plan.fresh_lines(lines, result.counts), inflow, factory.holds, spoil), spoil
+end
+
+--- Lines as freshness.block takes them: their rates at some counts, and what their recipes
+--- say of the freshness of what they make (scanner.line_fresh).
+--- @param counts table { [line id] = count }
+function plan.fresh_lines(lines, counts)
   local blocks = {}
   for _, line in ipairs(lines) do
-    local count = result.counts[line.id]
+    local count = counts[line.id]
     if count and count > 1e-12 then
       local info = scanner.line_fresh(line)
       local rate, counted, made = {}, info.counted and {} or nil, {}
@@ -157,11 +168,7 @@ function plan.block_freshness(factory, result)
       blocks[#blocks + 1] = { id = line.id, rate = rate, counted = counted, time = info.time, made = made }
     end
   end
-  local inflow = {}
-  for key, v in pairs(result.net) do
-    if v < 0 then inflow[key] = -v end
-  end
-  return freshness.block(blocks, inflow, factory.holds, spoil), spoil
+  return blocks
 end
 
 --- Items a factory can't use: held longer than they keep. Where it happens only: not what
