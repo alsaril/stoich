@@ -63,6 +63,7 @@ has Space Age, Quality and Elevated rails). It works on a machine without a disp
 
 ```sh
 ./run_headless.sh solver      # half a minute
+./run_headless.sh capture     # 40 game minutes in half a minute
 ./run_headless.sh mechanics   # 3 game hours in about 3 minutes
 ```
 
@@ -72,10 +73,12 @@ has Space Age, Quality and Elevated rails). It works on a machine without a disp
 
 | `solver` | The test suite's plans (`stoich/tests/fixtures`) balanced in the game: `solver_plans.lua` packs each as a plan string's table (and writes what plain Lua answers), the `stoich-solver` mod imports them through the debug interface (`import_plan`) and balances each as after a change and as Find a fix does (`balance`). Passes when every answer is the same in the game as in plain Lua; lists each balance's time by the game's profiler. Needs `lua`. Run it after a change to the solver. | `solver.txt` |
 
+| `capture` | What Stoich's capture reads against what machines did: the `stoich-capture` mod builds a machine per cell on a lab surface (stone furnaces on coal and wood, biochambers with modules and beacons, a burner drill, a captive biter spawner, an agricultural tower with all its plants), feeds and empties them by script for 30 game minutes and compares fuel burnt and items made with the captured line's rates (pass: within 1%; fuel is counted in joules). Then a chain of two biochambers with a belt between them: the capture's holds and freshness (the debug interface's `capture`) against the stacks' own `spoil_percent` (pass: within 2.5 points). Last, what this game's recipes say of freshness. | `capture.txt` |
+
 A check there is a mod with `on_tick` steps; the map is made with `--create` and run with
 `--benchmark`, as fast as the machine goes. There is no player to open a window, so the GUI
 steps of the other modes' drivers don't apply; the parts of the `stoich-debug` interface that
-need no player do (`import_plan`, `balance`, `factories`, `time_balance`).
+need no player do (`import_plan`, `balance`, `factories`, `time_balance`, `scan`, `capture`).
 
 ## How it works
 

@@ -12,9 +12,11 @@ own plan. Plans are stored in the save and shared live by every player in multip
 ## What it does
 
 - **Capture from the map.** Drag the capture tool over machines: assemblers, furnaces,
-  rocket silos, mining drills, pumpjacks and offshore pumps become recipe lines with rates
-  read from the game, including modules, beacons, productivity research and quality.
-  Machines with no recipe are listed, left out of the balance.
+  rocket silos, mining drills, pumpjacks, offshore pumps and agricultural towers (with the
+  plants they have) become lines with rates read from the game, including modules, beacons,
+  productivity research, quality and the fuel a machine with a burner takes (a stone
+  furnace's coal, a biochamber's nutrients). Machines with no recipe are listed, left out of
+  the balance.
 - **Exact balancing.** Each factory is solved exactly from the lines you anchor. When
   several recipes make the same item (oil processing vs coal liquefaction), you set a
   **split** in percent; a captured build comes pre-filled with the split it was built with.
@@ -53,6 +55,17 @@ own plan. Plans are stored in the save and shared live by every player in multip
   import): one icon per item with its quality badge, or the "any quality" mark for several,
   that open to a row per quality in the editor and Statistics, and a quality filter there.
   Small rates read in m, µ and n (4.5m/s).
+- **Spoilage and freshness** (Space Age's Gleba). What is left over of an item that spoils,
+  spoils: its row in the **Void** leaves its spoil result (spoilage, which then needs a use or
+  a void of its own) unless you tick **Burnt**. An item left to spoil on purpose (bacteria
+  into ore) is a line of chests. **Freshness is worked out from time**: each factory says how
+  many seconds it **holds** each item (a capture reads it from the machines; type it for a
+  factory that isn't built), and the plan works out how fresh every item is where it is used
+  and what costs it ("Bioflux: yumako mash waits 25 s"). Labs use a science pack by its
+  freshness, so a sink's row of such a pack is typed as **research** and the plan makes the
+  packs that takes, as fresh as they arrive. A sink's row can be **on the way** for some
+  seconds (a rocket to another planet) and shows how fresh it arrives; an import says what it
+  **arrives at**. An item held longer than it keeps is a problem that names the factory.
 - **Research follows, when you say so.** Captured and hand-added lines keep what they were
   worked out from (machine speed, modules, quality chance). After research or a mod update
   the plan says which factories would change and the copies needed before and after;
@@ -82,6 +95,9 @@ on the shortcut bar).
      solver scales the other lines to match. A capture anchors the main product line.
    - **Inputs / Outputs / Balanced inside** list the factory's items. Tick **External** on
      an item that crosses the factory boundary (ore coming in, a byproduct going out).
+     Items that spoil also show the seconds the factory **holds** them and how **fresh**
+     they are there; where a capture read an item less fresh at the machines than the plan
+     has it, a **+** adds the time that explains it.
    - **Splits** appear when several recipes make the same item; drag the sliders.
    - **Solved** vs **Built** shows where the build is off (e.g. 5 assemblers built,
      4.3 needed).
@@ -158,15 +174,23 @@ code (without `tests/`) and tags `v<version>`. Push the tag yourself.
 
 ## Limits
 
-- **Not modelled:** spoilage, negative quality effects (a machine that allows them),
-  burner fuel of crafting machines, electricity (generators become a sink of their fuel).
-- **Captured from the map:** assemblers, furnaces, rocket silos, mining drills, pumpjacks
-  and offshore pumps; generators make a sink. Agricultural towers and asteroid collectors
-  aren't captured yet: add them as custom lines.
+- **Not modelled:** negative quality effects (a machine that allows them), electricity
+  (generators become a sink of their fuel).
+- **Captured from the map:** assemblers, furnaces, rocket silos, mining drills, pumpjacks,
+  offshore pumps and agricultural towers; generators make a sink. Asteroid collectors aren't
+  captured yet: add them as custom lines. A tower counts the plants it has (one shared by two
+  towers counts half for each) and plans for all of them harvested in time.
 - **Rates** were checked against real machines running in the game (`test-world`): within
   0.25% for pumpjacks at any yield, drills, crafters with modules and up to eight beacons,
-  and exact for recipes added by hand with modules and beacons. A drill over mixed ores
-  mines one tile at a time, so its split between ores is a long-run average.
+  burner fuel (furnaces, biochambers, a burner drill, a captive biter spawner) and
+  agricultural towers, and exact for recipes added by hand with modules and beacons. A drill over mixed ores mines one tile at a time, so its split between ores is a
+  long-run average.
+- **Freshness** is an average. A flow that mixes (a belt going round) can lose its oldest
+  items while its average is fine; the plan says how fresh, not how much is lost. What a
+  factory holds is read at one moment, from a block that runs: a block that just started, or
+  one that runs far below what it is built for, reads differently (Rescan reads again).
+  Checked in the game: a chain of two biochambers, within a point of the stacks' own
+  freshness. A void made before 0.6 keeps taking all of its items (its rows are Burnt).
 - **Plans per surface don't interact:** what one surface ships to another is a sink on
   one and an import on the other.
 - **Can't balance:** what would close the plan is a linear program: the least voided (and,

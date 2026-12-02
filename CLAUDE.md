@@ -11,9 +11,12 @@ Kotlin tool).
 ## Layout
 
 - `scripts/linalg.lua`, `solver.lua` (exact equations), `lp.lua` (simplex, costs in stages), `belts.lua`,
-  `scanner.lua` (pure rate formulas incl. quality rolls + entity reading), `modules.lua`
+  `scanner.lua` (pure rate formulas incl. quality rolls, burner fuel, plants, spoiling +
+  entity reading: machines, towers, what a block holds), `modules.lua`
   (module/beacon effects by quality), `model.lua` (storage: one plan per surface name),
-  `plan.lua` (factory and plan balance, units, shortage, belt checks), `plan_lp.lua` (the
+  `spoilage.lua` (what prototypes say of items that spoil), `freshness.lua` (pure: freshness
+  from time held, as a linear system), `plan.lua` (factory and plan balance, units, freshness
+  of a factory and a plan, shortage, belt checks), `plan_lp.lua` (the
   plan as a linear program: settling void/import rates, the diagnosis), `research.lua`
   (research changes and Update all), `conditions.lua` (quality conditions of void/import
   rows), `draft.lua` (editor logic), `exchange.lua` (export/import), `util.lua` (item keys
@@ -22,7 +25,7 @@ Kotlin tool).
   its place), plan (main window table + split window), editor (child window; its items
   panel in editor_items, its custom line dialog in line_dialog), items
   (statistics child window), recipe (Add recipe / New recipe dialog: by item, modules,
-  beacons), actions (new/capture/delete/clear/export/import), notices (research notice), dialogs
+  beacons, fuel; a plant on towers; an item left to spoil in chests), actions (new/capture/delete/clear/export/import), notices (research notice), dialogs
   (settings, log), scopes (per-mode adapters for split cards and problems), splits
   (cards), problems, rows, common (helpers, dispatch, belt display, display names).
 - `control.lua`: event wiring; capture; `/stoich-lines`; the `stoich-debug` remote
@@ -49,6 +52,8 @@ Kotlin tool).
   rejects something the mock accepted, make the mock stricter first, then fix.
 - `tests/gui_test.lua` has a check that every GUI handler is fired by some scenario: new
   handlers need a scenario.
+- `on_configuration_changed` (the migrations in `model.migrate`) runs only when a mod's
+  version changes: a change to `model.SCHEMA` needs a new version in `info.json`.
 - `tests/balance_test.lua` records the solver's answers on a set of plans
   (`tests/fixtures/balance_snapshot.txt`); a change to the solver that changes them shows up
   there. Accept one with `STOICH_UPDATE_SNAPSHOT=1 lua tests/run.lua balance` and read the diff.
@@ -66,12 +71,16 @@ Kotlin tool).
   (`test-world/.headless`). On a machine without the full game it is the only in-game check:
   game mechanics, prototype data, that the mod loads, and `solver`: the fixtures' plans
   balanced in the game's Lua must answer as plain Lua does (run it after a solver change; it
-  times them too). A check is a mod with `on_tick` steps that writes a report to
-  `script-output` (`stoich-mechanics`, `stoich-solver`).
+  times them too), and `capture`: machines built and run in the game against what the
+  capture reads of them, rates and freshness (run it after a change to the scanner). A check
+  is a mod with `on_tick` steps that writes a report to
+  `script-output` (`stoich-mechanics`, `stoich-solver`, `stoich-capture`).
 - What the game's data and API say wins over the docs and the wiki: measure it in a test mod
   (2.1 examples: a recipe has `categories`, not `category`; `LuaEntity.active` is read-only,
-  set `disabled_by_script`; `get_max_energy_usage()` is per tick; Space Age needs `quality`,
-  `elevated-rails` and `recycler` on).
+  set `disabled_by_script`; `get_max_energy_usage()` is per tick; `spoil_percent` is 0 to 1;
+  Space Age needs `quality`, `elevated-rails` and `recycler` on).
+- A child of a GUI element is reached by its name only when that name isn't a property of
+  the element (`cell.value` is the progress bar's value): prefix names with `stoich_`.
 - Look at the screenshots after GUI changes (`test-world/screenshots/`, 3840 px wide;
   crop with `sips -c H W --cropOffset Y X` to read small text).
 

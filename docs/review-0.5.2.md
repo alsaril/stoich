@@ -21,8 +21,9 @@ Fixed in 0.5.3, each with a test:
 | Events | `on_player_promoted` / `demoted` rebuild that player's windows; `on_technology_effects_reset` and `on_force_reset` set `pending_dirty`. |
 | The linear program's costs | Stages (`docs/plan-lexicographic-lp.md`). |
 
-Not done: the performance, architecture, UI and feature sections below (but for the events),
-and the captive biter spawner (with Gleba's burner fuel). `ROADMAP.md` lists them.
+Not done: the performance, architecture, UI and feature sections below (but for the events);
+`ROADMAP.md` lists them. The captive biter spawner came with Gleba's burner fuel in 0.6.0 (its
+bioflux and eggs checked in the game), as did the rest of Gleba.
 
 The offline suite passed (195 tests, Lua 5.2, ~24 s). Bugs 1, 2 and 4 were reproduced with
 scripts against the code (outside the repo); timings are from the test fixtures in plain Lua 5.2.

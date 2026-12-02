@@ -110,6 +110,14 @@ local function setup()
   cell("burner mining drill on coal", drill, { fuel = "coal", take = {} })
   storage.drill_chest = place("steel-chest", drill.drop_position.x, drill.drop_position.y)
 
+  -- a captive biter spawner: eggs of the bioflux it burns
+  local ok_spawner, spawner = pcall(place, "captive-biter-spawner", 6, 34)
+  if ok_spawner then
+    cell("captive biter spawner on bioflux", spawner, { fuel = "bioflux", take = { "biter-egg" } })
+  else
+    say("captive biter spawner: could not build: %s", tostring(spawner))
+  end
+
   -- an agricultural tower on yumako soil: every square in its reach
   local tiles = {}
   for x = 26, 50 do
@@ -257,6 +265,39 @@ local function chain_check()
   storage.report = report
 end
 
+--- What this game's prototypes say of freshness (what Stoich reads of them).
+local function prototypes_report()
+  local always, spoiled, weights = {}, {}, {}
+  for name, r in pairs(prototypes.recipe) do
+    if not r.hidden then
+      for _, p in ipairs(r.products) do
+        if p.type == "item" and prototypes.item[p.name].get_spoil_ticks() > 0 then
+          if p.always_fresh or p.reset_freshness_on_craft then always[#always + 1] = name end
+          if (p.percent_spoiled or 0) > 0 then spoiled[#spoiled + 1] = string.format("%s (%s %g)", name, p.name, p.percent_spoiled) end
+        end
+      end
+      for _, i in ipairs(r.ingredients) do
+        -- (every ingredient that spoils has one: 1 means by count)
+        if i.spoil_weight and i.spoil_weight ~= 1 then weights[#weights + 1] = string.format("%s (%s %g)", name, i.name, i.spoil_weight) end
+      end
+    end
+  end
+  table.sort(always) table.sort(spoiled) table.sort(weights)
+  local packs = {}
+  for _, lab in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "lab" } })) do
+    for _, name in pairs(lab.lab_inputs or {}) do
+      local item = prototypes.item[name]
+      if item.get_spoil_ticks() > 0 then packs[name] = item.lab_ignores_spoil_percent and "ignored by labs" or "used by freshness" end
+    end
+  end
+  say("")
+  say("== what the prototypes say of freshness")
+  say("  recipes whose product is fresh whatever goes in: %s", #always > 0 and table.concat(always, ", ") or "none")
+  say("  recipes whose product is made partly spoiled: %s", #spoiled > 0 and table.concat(spoiled, ", ") or "none")
+  say("  ingredients whose weight in the average isn't 1: %s", #weights > 0 and table.concat(weights, ", ") or "none")
+  for name, how in pairs(packs) do say("  science pack that spoils: %s, %s", name, how) end
+end
+
 local function finish()
   local seconds = (TO - FROM) / 60
   say("Stoich's capture against the machines, over %d s (pass: within %g%%)", seconds, TOLERANCE * 100)
@@ -290,6 +331,7 @@ local function finish()
   end
   for _, line in ipairs(storage.chain_report or { "", "== the chain: NOT READ" }) do say("%s", line) end
   if not storage.chain_report then storage.failed = (storage.failed or 0) + 1 end
+  prototypes_report()
   say("")
   say(storage.failed and ("FAILED: " .. storage.failed .. " off") or "ALL WITHIN TOLERANCE")
 end

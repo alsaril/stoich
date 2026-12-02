@@ -1,9 +1,11 @@
 # Plan: Gleba, with freshness worked out from time
 
-Status: proposed 2026-12-02, after a second pass over `docs/plan-gleba-spoilage.md`. It replaces
-phases 2 to 6 of that plan; its phases 0 (check the mechanics) and 1 (biochamber fuel,
-agricultural towers) stand as written. Nothing here is built. The two prototypes quoted below ran
-on the real `scripts/solver.lua`, `scripts/lp.lua` and `scripts/linalg.lua` (outside the repo).
+Status: **built in 0.6.0** (2026-12-02), phases 1 to 5; phase 6 is not (nobody asked). "As
+built" at the end says where the code differs from this plan. Proposed 2026-12-02, after a
+second pass over `docs/plan-gleba-spoilage.md`: it replaces phases 2 to 6 of that plan; its
+phases 0 (check the mechanics) and 1 (biochamber fuel, agricultural towers) stand as written.
+The two prototypes quoted below ran on the real `scripts/solver.lua`, `scripts/lp.lua` and
+`scripts/linalg.lua` (outside the repo).
 
 ## In short
 
@@ -291,3 +293,34 @@ The first plan's phase 4, if players ask for it.
   The second gives the research rate from the labs themselves.
 - Should a void row of a spoilable item default to **spoils** or **burnt**? Spoils is what
   happens when nothing is built for it.
+
+## As built (0.6.0)
+
+What is left is in `ROADMAP.md`; how it works is in `docs/solver.md`, "Freshness".
+
+- **A line doesn't keep `fresh`.** What a recipe says of its products (fresh whatever goes in,
+  a share spoiled on top, the ingredients that count, the craft's time) is read from the
+  prototypes at each balance (`scanner.line_fresh`), so plans from before 0.6 and recipes a
+  mod changed need nothing. A custom line averages all its inputs.
+- **A lab row is the default, not a flag to set.** A sink's row of a science pack that spoils
+  (a lab input the labs don't ignore the freshness of) is research unless the row says
+  `lab = false`.
+- **Two rounds, not "freshness first".** The plan balances, works the freshness out and
+  balances again when a lab row's packs moved; with one maker per item the second is the last.
+- **Holds from a capture come from the stacks at the machines' inputs**, not from the output
+  stacks: an item starts as fresh as rule 3 makes it of its ingredients as read, and is read
+  again where it is used. Output stacks have waited already (in the game's check, mash lay
+  in the first chamber's output at 67%). Stock ÷ flow is for what only comes in or goes out.
+- **"Planned 82%, here 61%"** is the Fresh cell's tooltip, and a **+** next to it that adds
+  the seconds that explain the difference to the hold.
+- **Void rows default to spoils**; rows from before are Burnt. A row whose item only hatches
+  (eggs) has a warning and no result.
+- **A problem is named where it happens**: not for what is made of the spoiled item, nor in
+  the factories it reaches spoiled.
+- **Not built:** the upper bound "what is built beyond need spoils"; spoilage lying in a
+  block shown as stock that died; the slack per use.
+- **In the game** (`run_headless.sh capture`): a chain of two biochambers, Stoich's freshness
+  of the mash where it is used 57.7% against the stacks' 57.0%, of the nutrients as made
+  57.0% against 56.0%. The recipes that make a product fresh whatever goes in: captive biter
+  spawner, both bacteria cultivations, fish breeding, pentapod egg; nutrients from spoilage
+  come half spoiled; every ingredient's `spoil_weight` is 1.

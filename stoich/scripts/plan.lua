@@ -373,7 +373,7 @@ plan.FRESH_WHY = 8
 --- as research, and what can't be used at all.
 --- @return table? fresh { [key] = { lost, why } }, table labs { [sink id] = { [key] = { lost, factor } } },
 ---   table[] problems. nil: nothing in the plan spoils
-local function plan_freshness(p, factory, units, r)
+local function plan_freshness(factory, units, r)
   local blocks, others, flows, any = {}, {}, {}, false
   for _, unit in ipairs(units) do
     local f = factory(unit.factory)
@@ -466,7 +466,7 @@ function plan.solve(key, override, opts)
     r, units = solve_once(key, override, opts, labs)
     r.labs = labs
     if r.status ~= "EXACT" then break end
-    local fresh, now, problems = plan_freshness(p, factory, units, r)
+    local fresh, now, problems = plan_freshness(factory, units, r)
     if not fresh then break end
     r.fresh, r.rounds = fresh, round
     for _, problem in ipairs(problems) do r.problems[#r.problems + 1] = problem end

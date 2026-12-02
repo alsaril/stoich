@@ -1,4 +1,18 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.6.0
+Date: 2026-12-02
+  Features:
+    - Gleba. Agricultural towers are captured with the plants they have, and added by hand (Add recipe lists an item's plant: "grown"). Machines with a burner take their fuel: captured from what burns, picked in Add recipe (a stone furnace's coal, a biochamber's nutrients), with efficiency modules counted.
+    - What is left over of an item that spoils, spoils: its row in the Void leaves its spoil result, which needs a use or a void of its own. Tick Burnt on the row for an item that is destroyed instead. The fix for such a surplus reads "Let it spoil". An item that hatches when it spoils (eggs) gets a warning.
+    - An item left to spoil on purpose (bacteria into ore) is a line of chests: Add recipe lists "spoils" for the item and for what it turns into; the count is the chests it takes.
+    - Freshness, worked out from time. Each factory holds each item that spoils for some seconds (Held, in the editor's items): a capture reads it from the machines' slots, belts, inserters and chests; it is typed for a factory that isn't built. The plan works out how fresh every item is where it is used (Fresh in the editor, in Statistics) and what costs it, in its tooltip.
+    - Labs use a science pack by its freshness: a sink's row of a pack that spoils is typed as research, and the plan makes the packs that takes, as fresh as they arrive. Untick Research for packs that leave for somewhere else.
+    - A sink's row of an item that spoils has the seconds it is on the way and shows how fresh it arrives; an import's row says what it arrives at.
+    - An item held longer than it keeps is a problem that names the factory and the seconds over.
+  Changes:
+    - Voids made before this version keep taking all of their items: their rows are marked Burnt.
+    - Plan strings are format 3 (holds, Burnt, Research, on the way, arrives at); older strings are read as before.
+---------------------------------------------------------------------------------------------------
 Version: 0.5.3
 Date: 2026-12-02
   Changes:

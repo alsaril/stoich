@@ -1,6 +1,9 @@
 # Plan: Gleba and spoilage
 
-Status: planned, not started. Written 2026-12-02 from a design discussion after the 0.5.2 review.
+Status: phases 0 and 1 are built (0.6.0); phases 2 to 6 were replaced by
+`docs/plan-gleba-freshness.md`, which is built too. Kept for the mechanics measured in the game
+("Checked in the game") and for why the first design was dropped. Written 2026-12-02 from a
+design discussion after the 0.5.2 review.
 
 ## Why
 

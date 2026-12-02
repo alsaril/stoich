@@ -11,25 +11,31 @@ Its bugs are fixed in 0.5.3 (the review's "Status" says how). Still open there:
 - **Every GUI change rebalances at once**: each slider step and keystroke, on every peer.
   Rebalance once a tick while dirty; a slider applies when released.
 - **No CI**: a GitHub Action running `tests/run.lua` on Lua 5.2 for every push.
-- A captive biter spawner makes eggs from nothing (it burns its fuel): with the burner fuel of
-  Gleba's phase 1.
 - Architecture: `model.plan(key)` makes a plan when reading one; kinds by `if`; names from
   before the rename; results kept in storage.
 - Its UI and feature lists.
 
 ## Would really help
 
-1. **Gleba and space platforms can't be captured.** The capture tool takes assemblers,
-   furnaces, rocket silos, mining drills and offshore pumps (`scanner.PRODUCTION_TYPES`);
-   agricultural towers and asteroid collectors are skipped, so those bases need custom
-   lines. Spoilage isn't modelled either.
-   - Gleba has two plans: `docs/plan-gleba-spoilage.md` (the first) and
-     `docs/plan-gleba-freshness.md` (time held in, freshness out; it replaces the first one's
-     phases 2-6 and says why). **To decide: which.**
-   - Phase 0 of both is done: the game's mechanics are measured (`run_headless.sh mechanics`;
-     the results are in the first plan, "Checked in the game").
-   - Next, the same in both: burner fuel of crafting machines (biochambers, stone furnaces,
-     the captive spawner) and agricultural towers.
+1. **Gleba, what is left** (0.6 built `docs/plan-gleba-freshness.md`, phases 1 to 5: burner
+   fuel, towers, spoiling, freshness from time held, capture of the holds, the way between
+   planets).
+   - **Not seen with a player.** Everything was checked offline and in the headless game
+     (`run_headless.sh capture`); the new columns and dialogs have no screenshots yet. Run
+     `run_game.sh shots` and `features` on a machine with the full game, and add a Gleba zone.
+   - **A block below capacity holds longer** (`docs/solver.md`, open questions): the hold as
+     read is used; a block built for far more than the plan needs is fresher in the plan than
+     in the game.
+   - **Labs as a sink.** A row typed as research is a tick on a sink's row; capturing the labs
+     would give the research rate itself (`docs/review-0.5.2.md`, Features).
+   - **A typed loss per factory output** (the plan's phase 6: a belt that runs past its users
+     to a burner), if players ask.
+   - **What is built beyond need spoils**: "Farms are built for 140 fruit/min, the plan uses
+     100: up to 40/min spoils" (shown, not used).
+   - A recipe ingredient's `spoil_weight` is taken as a factor on its count; every vanilla
+     one is 1, so that is unmeasured.
+   - Custom lines average all their inputs and can't say "fresh whatever goes in".
+   - **Space platforms**: asteroid collectors aren't captured (custom lines).
 2. **Why is it left over.** A surplus fix (and a void's rate) should name its maker and what
    that maker runs for: "Holmium ore: 4/min left over (scrap's copies are set by circuits)"
    (`plan.binding` has it; `docs/solver.md`, "Explaining results").

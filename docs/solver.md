@@ -56,6 +56,8 @@ solver runs (`scripts/scanner.lua`, `scripts/modules.lua`).
 | Split | shares between the lines that make an item | shares between the factories that make an item | one equation per share; "match usage" recomputes the shares from copies built |
 | Sink | — | a unit at fixed count, flow = minus its rates | what the plan is for |
 | Void / import row | — | a unit of flow −1 / +1 of one item | its rate is free; the linear program settles it |
+| Void row of an item that spoils | — | −1 of the item, +1 of its spoil result | what is left over spoils; a row marked Burnt is a plain void |
+| Sink row typed as research | — | rate ÷ the packs' freshness at the labs | a science pack that spoils (section "Freshness") |
 
 **Item keys.** `item/iron-plate`, `fluid/water`, `custom/<label>`. A quality tier above
 normal is its own item: `item/iron-plate|rare`. Fluids never carry a tier. To the solver a
@@ -249,6 +251,80 @@ It may list one more fix than a person would, but every answer is exact and sett
 The fewest items is an integer program (NP-hard in general); a bounded search for it gave
 unhelpful answers on real saves.
 
+## Freshness: a second exact system
+
+Items that spoil (Space Age's Gleba) add one input and one linear system. Nothing about
+spoiling is a variable of the linear program.
+
+**Three rules of the game** (measured, `test-world/run_headless.sh mechanics`) make the
+average freshness of a flow exact:
+
+1. An item of spoil time T loses 1 ÷ T of its freshness a second, wherever it is.
+2. Stacks that merge take the average by count.
+3. A product starts at the average of its ingredients that spoil, by count, and ages from the
+   start of its craft at its own rate. A recipe can add a share on top (nutrients from
+   spoilage: half spoiled) or make its product fresh whatever went in (eggs, bacteria
+   cultivation).
+
+So an item held h seconds in a block comes out h ÷ T less fresh, whatever holds it (Little's
+law: h = items held ÷ flow), and a recipe keeps that linear.
+
+**The input** is seconds held, per factory and item (`factory.holds`). A capture reads it; it
+is typed for a factory that isn't built. A sink's row has seconds on the way, an import's row
+the freshness it arrives at.
+
+**The system** (`scripts/freshness.lua`, pure). Everything is counted in freshness lost. A
+*pool* is an item at one place; what comes into it mixes by rate, then waits there:
+
+```
+lost(pool) = Σ over its sources of share × (Σ weights × lost(the pools it is made of) + the source's own loss)
+             + seconds held ÷ T
+```
+
+- **In a factory** (`plan.block_freshness`, with the factory balance): a pool per item that
+  spoils; the sources are its lines (weights: the recipe's ingredients by count; own loss: the
+  craft's time ÷ T and the recipe's share) and what comes in from outside. The answer for
+  each item is a constant plus a weight per input of the factory: `result.fresh`.
+- **In the plan** (`plan.solve`): a pool per item; the sources are the factories that make
+  it, by the copies the balance gave them, imports (as fresh as their rows say) and voids
+  that spoil into it. The answer is the freshness of each item as its makers send it out:
+  `r.fresh`.
+
+Both are `(I − A) x = c`, solved by the same elimination as the balances; the inverse says
+what each loss costs every item downstream, which is the "why" shown in tooltips ("3.9
+points: Bioflux: yumako mash waits 25 s"). A loop (eggs from eggs) is part of the system. A
+loop nothing fresh enters has no answer: fresh if nothing is lost on the way round, spoiled
+otherwise.
+
+**What freshness changes** is one rate. Labs use a pack by its freshness (half as fresh,
+twice the packs), so a sink's row of a science pack that spoils is typed as research and
+its flow is rate ÷ freshness at the labs. The freshness needs who makes how much (the
+shares); the lab rows need the freshness. So: balance, work the freshness out, and balance
+again while a lab row's packs moved, three rounds at most (`plan.FRESH_ROUNDS`, counted, the
+same on every peer). With one maker per item or a split, the shares don't follow from the
+rates and the second balance is the last. A plan with nothing that spoils has no system.
+
+**Held longer than it keeps.** A pool at or past 0% is never averaged away: a problem row
+names the factory (or the sink it is on the way to), the item and the seconds over. Only
+where it happens: not what is made of such an item, nor a factory it reaches spoiled.
+
+**What is left over spoils.** A void's row of an item that spoils makes its spoil result,
+one for one, so spoilage must go somewhere (nutrients, a void of its own). For the two
+closing rules it is a void of the item, but one whose result the plan uses isn't a void at
+all: a factory that runs only for it keeps running (bacteria left to spoil into ore). A
+spoil unit per item settled by the program was tried and dropped: the program then picked
+what spoils by the size a block was captured at (`docs/plan-gleba-freshness.md`).
+
+**Holds from a capture.** The scanner reads the stacks in the machines' slots
+(`spoil_percent`). An item the factory makes and uses is held for what it lost between its
+recipe (the ingredients as read, by rule 3) and its use; what only comes in or goes out is
+held for stock ÷ flow at the built counts. Stock ÷ flow understates in a block that runs
+below what it is built for (in the game: 21.8 s by stock, 75.2 s by the stacks, for mash
+between two biochambers the inserters couldn't keep up with).
+
+**Limits.** Averages only: a flow that mixes can lose its oldest items while its average is
+fine. A hold is a snapshot of a running block.
+
 ## Explaining results
 
 The player's question is usually "why": why does scrap run 0.88 copies, why is holmium ore
@@ -338,6 +414,9 @@ searched fewer alternatives and listed the same ones).
   the question is gone: an import is never traded for voids.)
 - **Two producers, no split.** When the program settles voids, should it also pick a split it
   needs, saying which it picked? Or should the plan always stop and ask, as now?
+- **A block below capacity holds longer.** Its stock stays while its flow drops, so a hold
+  should be `held × built ÷ needed` where a block backs up. That makes freshness follow from
+  the rates everywhere (the rounds would always run). Now: the hold as read.
 - **Quality chance above 100%.** The roll model was measured in the game; plans with such
   chances are rare and their fixes untested.
 - **Imports of a sink's item.** They come last but are still possible, such as when nothing
