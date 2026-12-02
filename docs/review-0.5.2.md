@@ -3,6 +3,27 @@
 Written 2026-12-02: correctness, architecture, UI and features. The weighted costs of the plan's
 linear program are in their own plan, `docs/plan-lexicographic-lp.md`.
 
+## Status (0.5.3)
+
+Fixed in 0.5.3, each with a test:
+
+| Finding | What was done |
+| --- | --- |
+| 1 a second split from a string | The string's split joins the plan's split on that item: each side keeps its ratios, the shares are 100 together again. |
+| 2 an import's share lost | Unit ids (`"<id>:<key>"`) are read and remapped; an import that joins the plan's own adds its share to it. |
+| 3 Find a fix | An edit (the button is disabled and the handler checks), with a budget of its own, `plan_lp.FULL_WORK`; out of it, the plan is too large. |
+| 4 shares left after a delete | `model.delete_factory` removes the units' shares too. |
+| 5 a split named that isn't in the way | The split-free program runs under the same rules; splits are named only when the plan without them imports less. |
+| 6 infinite numbers | `fp_util.MAX_NUMBER` (1e12) in `parse_number` and in the strings' `num`. |
+| 7 alternatives under earlier bans | `solve_closing` bans on a copy. No test of its own (no case found where it shows); the snapshot is unchanged. |
+| 8 an answer dropped out of budget | Left as it is, on purpose, and said in `docs/solver.md`: fixes without the rules could run a factory only to void and wouldn't be the ones Find a fix gives. |
+| Smaller | A renamed plan's research notice moves with it; `key_set` stores the normalised key. |
+| Events | `on_player_promoted` / `demoted` rebuild that player's windows; `on_technology_effects_reset` and `on_force_reset` set `pending_dirty`. |
+| The linear program's costs | Stages (`docs/plan-lexicographic-lp.md`). |
+
+Not done: the performance, architecture, UI and feature sections below (but for the events),
+and the captive biter spawner (with Gleba's burner fuel). `ROADMAP.md` lists them.
+
 The offline suite passed (195 tests, Lua 5.2, ~24 s). Bugs 1, 2 and 4 were reproduced with
 scripts against the code (outside the repo); timings are from the test fixtures in plain Lua 5.2.
 

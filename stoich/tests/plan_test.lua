@@ -641,6 +641,89 @@ t.test("model: a renamed surface takes its plan along", function()
   -- never over a plan that has something in it
   custom_factory("other", { ["item/coal"] = 1 }, 1)
   t.eq(model.rename_plan("home", "nauvis"), false)
+  -- its research notice goes along
+  storage.pending = { home = { factories = { { id = a.id } } } }
+  t.eq(model.rename_plan("home", "base"), true)
+  t.eq(storage.pending.home, nil)
+  t.eq(storage.pending.base.factories[1].id, a.id)
+end)
+
+t.test("model: two splits on one item (a string imported before 0.5.3) become one", function()
+  fake.reset()
+  local p = model.plan("nauvis")
+  p.splits = {
+    { item = "item/iron-plate", shares = { [1] = 50, [2] = 50 } },
+    { item = "item/coal", shares = { [5] = 30, [6] = 70 } },
+    { item = "item/iron-plate", shares = { [3] = 20, [4] = 80 } },
+  }
+  t.eq(model.merge_splits("nauvis"), true)
+  t.eq(#p.splits, 2)
+  t.eq(p.splits[1].item, "item/iron-plate")
+  local shares = p.splits[1].shares
+  t.near(shares[1], 25) t.near(shares[2], 25) t.near(shares[3], 10) t.near(shares[4], 40)
+  t.near(p.splits[2].shares[6], 70)
+  t.eq(model.merge_splits("nauvis"), false, "nothing left to merge")
+  t.eq(model.merge_splits("no such plan"), false)
+end)
+
+t.test("model: deleting a void or import takes its shares out of the splits", function()
+  fake.reset()
+  local c = custom_factory("copper", { ["item/copper-plate"] = 1 }, 1)
+  local d = custom_factory("copper too", { ["item/copper-plate"] = 1 }, 1)
+  draft.add_boundary_item("nauvis", "import", "item/copper-plate", 1)
+  local import = draft.boundary_of("nauvis", "import")
+  local unit = plan.unit_id(import.id, "item/copper-plate")
+  local p = model.plan("nauvis")
+  -- (a factory whose id starts like the import's keeps its share: "<id>:" is the whole id)
+  local other = plan.unit_id(import.id * 10 + 1, "item/copper-plate")
+  p.splits = { { item = "item/copper-plate", shares = { [c.id] = 30, [d.id] = 10, [unit] = 60, [other] = 5 } } }
+  t.truthy(model.delete_factory(import.id, 1))
+  local shares = p.splits[1].shares
+  t.eq(shares[unit], nil)
+  t.eq(shares[c.id], 30)
+  t.eq(shares[other], 5)
+  t.truthy(model.delete_factory(d.id, 1))
+  t.eq(shares[d.id], nil)
+  t.eq(shares[c.id], 30)
+end)
+
+t.test("plan: what a sink asks for is imported only when nothing else closes the plan, whatever the rates", function()
+  -- science from 200 water, water from 100 steam, nothing makes steam: 20 000 steam a second
+  -- for one pack. With an import weighing 1000 voids the pack itself was "cheaper" to import.
+  fake.reset()
+  local science = custom_factory("science", { ["fluid/water"] = -200, ["item/automation-science-pack"] = 1 }, 1)
+  local water = custom_factory("water", { ["fluid/steam"] = -100, ["fluid/water"] = 1 }, 1)
+  sink("out", { ["item/automation-science-pack"] = 60 })
+  local r = plan.rebalance("nauvis")
+  t.eq(r.status, "CONFLICT")
+  t.eq(#r.fixes, 1)
+  t.eq(r.fixes[1].item, "fluid/steam")
+  t.near(r.fixes[1].rate, -20000)
+  t.near(r.counts[science.id], 1)
+  t.near(r.counts[water.id], 200)
+  -- the others are still there to choose: the water, or the packs themselves
+  t.eq(table.concat(r.fixes[1].alternatives, ","), "fluid/water,item/automation-science-pack")
+end)
+
+t.test("plan: Find a fix has a budget too; out of it, the plan is too complicated", function()
+  fake.reset()
+  custom_factory("mine", { ["item/iron-ore"] = 2, ["item/stone"] = 1 }, 1)
+  custom_factory("plates", { ["item/iron-ore"] = -1, ["item/iron-plate"] = 1 }, 1)
+  sink("out", { ["item/iron-plate"] = 60 })
+  local auto, full = plan_lp.AUTO_WORK, plan_lp.FULL_WORK
+  plan_lp.AUTO_WORK, plan_lp.FULL_WORK = 0, 0
+  local r = plan.rebalance("nauvis")
+  t.eq(r.complicated, true, "after a change: Find a fix")
+  r = plan.find_fix("nauvis")
+  t.eq(r.complicated, nil, "no Find a fix again: it would end the same way")
+  t.eq(r.too_complicated, true)
+  t.eq(r.fixes, nil)
+  plan_lp.FULL_WORK = full
+  r = plan.find_fix("nauvis")
+  t.eq(r.too_complicated, nil)
+  t.eq(r.fixes[1].item, "item/stone")
+  t.truthy(r.lp_work <= full)
+  plan_lp.AUTO_WORK = auto
 end)
 
 t.test("plan: an import the plan needs is settled, never driving a factory negative", function()

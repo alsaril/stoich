@@ -3,6 +3,8 @@
 # Space Age's data included; see README.md next to this script).
 #
 #   ./run_headless.sh mechanics   the game's spoilage mechanics (stoich-mechanics) -> mechanics.txt
+#   ./run_headless.sh solver      the test suite's plans balanced in the game: the same answers
+#                                 as plain Lua gives, and how long each takes -> solver.txt
 #
 # Uses an isolated data folder (test-world/.headless). The game: FACTORIO_HEADLESS, from
 # test-world/local.env or the environment, else ~/factorio-headless/factorio/bin/x64/factorio.
@@ -19,12 +21,21 @@ mkdir -p "$G/config" "$G/mods" "$G/saves"
 printf '[path]\nread-data=__PATH__executable__/../../data\nwrite-data=%s\n[general]\nlocale=en\n[other]\ncheck-updates=false\n' "$G" > "$G/config/config.ini"
 ln -sfn "$HERE/../stoich" "$G/mods/stoich"
 ln -sfn "$HERE/stoich-mechanics" "$G/mods/stoich-mechanics"
+ln -sfn "$HERE/stoich-solver" "$G/mods/stoich-solver"
+# settings saved by an earlier run would win over a test mod's defaults (the debug interface)
+rm -f "$G/mods/mod-settings.dat"
+mod_list() { # the mods that are on: Space Age's, Stoich and "$1"; the other test mod is named off
+  local on off
+  on=$(for m in base elevated-rails quality recycler space-age stoich "$1"; do printf '{"name":"%s","enabled":true},' "$m"; done)
+  off=$(for m in stoich-mechanics stoich-solver; do [ "$m" = "$1" ] || printf '{"name":"%s","enabled":false},' "$m"; done)
+  printf '{"mods":[%s]}\n' "$(printf '%s%s' "$on" "$off" | sed 's/,$//')" > "$G/mods/mod-list.json"
+}
 game() { "$B" --config "$G/config/config.ini" --mod-directory "$G/mods" "$@"; }
 
 case "$MODE" in
   mechanics)
     # Stoich is on too: that it loads in this version of the game is a check of its own
-    printf '{"mods":[%s]}\n' "$(for m in base elevated-rails quality recycler space-age stoich stoich-mechanics; do printf '{"name":"%s","enabled":true},' "$m"; done | sed 's/,$//')" > "$G/mods/mod-list.json"
+    mod_list stoich-mechanics
     rm -rf "$G/script-output/stoich-mechanics" "$G/saves/mechanics.zip"
     game --create "$G/saves/mechanics.zip" > "$G/create.out" 2>&1 || { tail -20 "$G/create.out"; echo "could not create the map"; exit 1; }
     # the checks run for 648 060 ticks (3 game hours); a benchmark runs them as fast as it can
@@ -37,7 +48,33 @@ case "$MODE" in
       tail -20 "$G/run.out"; echo "no report"; exit 1
     fi
     ;;
+  solver)
+    command -v lua >/dev/null || { echo "lua not found (the plans are packed offline first)"; exit 1; }
+    OUT="$G/script-output/stoich-solver"
+    rm -rf "$OUT" "$G/saves/solver.zip"
+    mkdir -p "$G/expected"
+    lua "$HERE/solver_plans.lua" "$HERE/../stoich" "$HERE/stoich-solver" "$G/expected/solver.txt" || { echo "could not pack the plans"; exit 1; }
+    mod_list stoich-solver
+    game --create "$G/saves/solver.zip" > "$G/create.out" 2>&1 || { tail -20 "$G/create.out"; echo "could not create the map"; exit 1; }
+    game --benchmark "$G/saves/solver.zip" --benchmark-ticks 5 --benchmark-runs 1 > "$G/run.out" 2>&1
+    grep -E "Error|error" "$G/run.out" | head -20
+    [ -f "$OUT/done.txt" ] || { tail -20 "$G/run.out"; echo "no report"; exit 1; }
+    {
+      echo "Stoich $(sed -n 's/.*"version": *"\(.*\)".*/\1/p' "$HERE/../stoich/info.json") in $("$B" --version | head -1)"
+      echo
+      if diff "$G/expected/solver.txt" "$OUT/report.txt" > "$G/solver.diff"; then
+        echo "ANSWERS: the same in the game as in plain Lua ($(grep -c '^-- ' "$OUT/report.txt") balances of $(grep -c '^== ' "$OUT/report.txt") plans)"
+      else
+        echo "ANSWERS: DIFFERENT in the game (< plain Lua, > the game)"; head -40 "$G/solver.diff"
+      fi
+      echo
+      echo "Time of each balance in the game (its profiler), and the simplex's work:"
+      paste -d' ' "$OUT/times.txt" <(sed 's/.* work / work /' "$OUT/work.txt")
+    } > "$HERE/solver.txt"
+    cat "$HERE/solver.txt"
+    grep -q "^ANSWERS: the same" "$HERE/solver.txt" || exit 1
+    ;;
   *)
-    echo "usage: $0 mechanics"; exit 1
+    echo "usage: $0 mechanics | solver"; exit 1
     ;;
 esac

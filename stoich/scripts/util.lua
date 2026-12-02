@@ -182,7 +182,17 @@ function fp_util.format_rate(per_second, unit, with_suffix)
   return s
 end
 
---- Parse a typed number (accepts "," as decimal mark, k/M and m/µ (or u)/n suffixes). nil when invalid.
+-- The largest number taken from a field or a string (rates, counts, shares): beyond it the
+-- arithmetic overflows to inf and nan, which a plan would show as counts and sort by.
+fp_util.MAX_NUMBER = 1e12
+
+--- Is v a number a plan can hold (not nan, not beyond MAX_NUMBER)?
+function fp_util.sane_number(v)
+  return type(v) == "number" and v == v and v >= -fp_util.MAX_NUMBER and v <= fp_util.MAX_NUMBER
+end
+
+--- Parse a typed number (accepts "," as decimal mark, k/M and m/µ (or u)/n suffixes). nil when
+--- invalid, or beyond MAX_NUMBER.
 function fp_util.parse_number(text)
   if type(text) ~= "string" then return nil end
   local s = text:gsub("%s", ""):gsub(",", ".")
@@ -197,7 +207,9 @@ function fp_util.parse_number(text)
   if not s:match("^[-+]?%d*%.?%d+$") and not s:match("^[-+]?%d+%.?$") then return nil end
   local v = tonumber(s)
   if not v then return nil end
-  return v * mult
+  v = v * mult
+  if not fp_util.sane_number(v) then return nil end
+  return v
 end
 
 --- Sprite path for an item key; custom keys get a generic signal sprite.

@@ -271,3 +271,130 @@ t.test("exchange: tiers and variants are checked; the plan's Quality switch trav
   exchange.add_to_plan(unpacked, 1, "nauvis")
   t.eq(model.plan("nauvis").quality, true)
 end)
+
+-- factories of one custom line in plan "nauvis", for the plan-string tests below
+local function custom(name, net)
+  local f = model.new_factory("factory")
+  local line = model.add_line(f, { kind = "custom", label = name, count = 1, flow = net })
+  f.name, f.anchors[line.id], f.external = name, 1, plan.flow_items(net)
+  plan.balance_factory(f)
+  local _, saved = model.save_factory(f, {}, 1, false, "nauvis")
+  return saved
+end
+
+local function sink(key, rate)
+  local f = draft.new_sink()
+  f.sink_items[1] = { key = key, rate = rate }
+  plan.balance_factory(f)
+  local _, saved = model.save_factory(f, {}, 1, false, "nauvis")
+  return saved
+end
+
+t.test("exchange: a string's split on an item the plan has a split on joins it", function()
+  fake.reset()
+  local a = custom("a", { ["item/iron-plate"] = 1 })
+  local b = custom("b", { ["item/iron-plate"] = 2 })
+  sink("item/iron-plate", 6)
+  local p = model.plan("nauvis")
+  p.splits = { { item = "item/iron-plate", shares = { [a.id] = 50, [b.id] = 50 } } }
+  t.eq(plan.rebalance("nauvis").status, "EXACT")
+  local data = through_json(exchange.pack({ a, b }, "nauvis"))
+  data.splits[1].shares = { { a.id, 20 }, { b.id, 80 } }
+  local added = exchange.add_to_plan(assert(exchange.unpack(data)), 1, "nauvis")
+  t.eq(#added, 2)
+  t.eq(#p.splits, 1, "one split an item: the window finds it by its item")
+  local shares, total = p.splits[1].shares, 0
+  for _, v in pairs(shares) do total = total + v end
+  t.near(total, 100)
+  t.near(shares[a.id], 25) t.near(shares[b.id], 25)
+  t.near(shares[added[1].id], 10) t.near(shares[added[2].id], 40)
+  t.eq(plan.rebalance("nauvis").status, "EXACT", "four makers, one split: still balanced")
+  -- a split on another item comes as it is
+  local c = custom("c", { ["item/copper-plate"] = 1 })
+  local d = custom("d", { ["item/copper-plate"] = 1 })
+  p.splits[2] = { item = "item/copper-plate", shares = { [c.id] = 30, [d.id] = 70 } }
+  data = through_json(exchange.pack({ c, d }, "nauvis"))
+  table.remove(p.splits, 2)
+  added = exchange.add_to_plan(assert(exchange.unpack(data)), 1, "nauvis")
+  t.eq(#p.splits, 2)
+  t.near(p.splits[2].shares[added[1].id], 30)
+end)
+
+t.test("exchange: an import's share of a split travels with the plan", function()
+  fake.reset()
+  local c = custom("c", { ["item/copper-plate"] = 1 })
+  sink("item/copper-plate", 5)
+  draft.add_boundary_item("nauvis", "import", "item/copper-plate", 1)
+  local import
+  for _, id in ipairs(model.factory_ids("nauvis")) do
+    if model.get(id).kind == "import" then import = model.get(id) end
+  end
+  local unit = plan.unit_id(import.id, "item/copper-plate")
+  local p = model.plan("nauvis")
+  p.splits = { { item = "item/copper-plate", shares = { [c.id] = 40, [unit] = 60 } } }
+  local before = plan.rebalance("nauvis")
+  t.eq(before.status, "EXACT")
+  t.near(before.counts[c.id], 2)
+  local all = {}
+  for _, id in ipairs(model.factory_ids("nauvis")) do all[#all + 1] = model.get(id) end
+  local data = through_json(exchange.pack(all, "nauvis"))
+
+  fake.reset() -- another save, with ids of its own
+  model.new_id(); model.new_id()
+  local added = exchange.add_to_plan(assert(exchange.unpack(data)), 1, "nauvis")
+  p = model.plan("nauvis")
+  t.eq(#p.splits, 1, "the split came along")
+  local new_c, new_import
+  for _, f in ipairs(added) do
+    if f.kind == "factory" then new_c = f elseif f.kind == "import" then new_import = f end
+  end
+  t.near(p.splits[1].shares[new_c.id], 40)
+  t.near(p.splits[1].shares[plan.unit_id(new_import.id, "item/copper-plate")], 60)
+  local r = plan.rebalance("nauvis")
+  t.eq(r.status, "EXACT")
+  t.near(r.counts[new_c.id], 2, 1e-9, "40% of 5 from the factory, as before")
+  -- into a plan that has an import: the share moves to the plan's own import
+  local again = exchange.add_to_plan(assert(exchange.unpack(data)), 1, "nauvis")
+  t.eq(#p.splits, 1)
+  local again_c
+  for _, f in ipairs(again) do
+    if f.kind == "factory" then again_c = f end
+  end
+  local shares = p.splits[1].shares
+  t.near(shares[new_c.id], 20) t.near(shares[again_c.id], 20)
+  t.near(shares[plan.unit_id(new_import.id, "item/copper-plate")], 60, 1e-9, "the string's import joined the plan's, its share too")
+  for uid in pairs(shares) do
+    local id = plan.unit_owner(uid)
+    t.truthy(model.get(id), "no share of a unit that is gone")
+  end
+  -- nonsense ids are dropped, not errors
+  data.splits[1].shares = { { "x:item/copper-plate", 50 }, { "7:nonsense", 50 }, { {}, 1 } }
+  t.eq(#assert(exchange.unpack(data)).splits[1].shares, 0)
+end)
+
+t.test("exchange: numbers a plan can't hold are dropped from a string", function()
+  fake.reset()
+  local a = custom("a", { ["item/iron-plate"] = 1, ["item/copper-plate"] = 2 })
+  local s = sink("item/iron-plate", 6)
+  local data = through_json(exchange.pack({ a, s }, "nauvis"))
+  data.factories[1].lines[1].flow["item/copper-plate"] = 1e300
+  data.factories[1].copies = 1e300
+  data.factories[2].sink_items[1].rate = 1e15
+  local unpacked = assert(exchange.unpack(data))
+  local f, sk = unpacked.factories[1].factory, unpacked.factories[2].factory
+  t.eq(f.lines[1].flow["item/copper-plate"], nil)
+  t.eq(f.lines[1].flow["item/iron-plate"], 1)
+  t.eq(f.copies, 1, "the default")
+  t.eq(sk.sink_items[1].rate, 0)
+end)
+
+t.test("exchange: marks of a hand-edited string are stored under the plan's keys", function()
+  fake.reset()
+  local a = custom("a", { ["item/iron-plate"] = 1 })
+  local data = through_json(exchange.pack({ a }, "nauvis"))
+  data.factories[1].external = { "item/iron-plate|normal", "nonsense" }
+  local f = assert(exchange.unpack(data)).factories[1].factory
+  t.eq(f.external["item/iron-plate"], true)
+  t.eq(f.external["item/iron-plate|normal"], nil)
+  t.eq(f.external.nonsense, nil)
+end)

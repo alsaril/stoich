@@ -10,7 +10,7 @@ Kotlin tool).
 
 ## Layout
 
-- `scripts/linalg.lua`, `solver.lua` (exact equations), `lp.lua` (simplex), `belts.lua`,
+- `scripts/linalg.lua`, `solver.lua` (exact equations), `lp.lua` (simplex, costs in stages), `belts.lua`,
   `scanner.lua` (pure rate formulas incl. quality rolls + entity reading), `modules.lua`
   (module/beacon effects by quality), `model.lua` (storage: one plan per surface name),
   `plan.lua` (factory and plan balance, units, shortage, belt checks), `plan_lp.lua` (the
@@ -64,8 +64,10 @@ Kotlin tool).
 - `test-world/run_headless.sh` runs checks that need no player in the headless server (a
   free download with Space Age's data; no display needed), in its own data folder
   (`test-world/.headless`). On a machine without the full game it is the only in-game check:
-  game mechanics, prototype data, that the mod loads. A check is a mod with `on_tick` steps
-  that writes a report to `script-output` (`stoich-mechanics` is the example).
+  game mechanics, prototype data, that the mod loads, and `solver`: the fixtures' plans
+  balanced in the game's Lua must answer as plain Lua does (run it after a solver change; it
+  times them too). A check is a mod with `on_tick` steps that writes a report to
+  `script-output` (`stoich-mechanics`, `stoich-solver`).
 - What the game's data and API say wins over the docs and the wiki: measure it in a test mod
   (2.1 examples: a recipe has `categories`, not `category`; `LuaEntity.active` is read-only,
   set `disabled_by_script`; `get_max_energy_usage()` is per tick; Space Age needs `quality`,

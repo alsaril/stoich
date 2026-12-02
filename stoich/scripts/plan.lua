@@ -240,7 +240,7 @@ function plan.solve(key, override, opts)
     if r.undetermined[uid] then any_free = true end
   end
   local how = opts and opts.diagnose
-  local budget = plan_lp.new_budget(how ~= "full" and plan_lp.AUTO_WORK or nil)
+  local budget = plan_lp.new_budget(how == "full" and plan_lp.FULL_WORK or plan_lp.AUTO_WORK)
   if any_free and r.status ~= "CONFLICT" then
     local rates, out = plan_lp.settle_boundaries(lines, anchors, splits, budget)
     if rates then
@@ -249,14 +249,15 @@ function plan.solve(key, override, opts)
       -- (the equations rejecting the program's rates would be rounding: the plan as it was)
       if settled.status ~= "CONFLICT" then r = settled else for _, uid in ipairs(boundary) do anchors[uid] = nil end end
     elseif out then
-      -- out of budget: not worked out, Find a fix does it (out of pivots: nothing will). Its
-      -- free rates are a question of budget, not a choice to ask the player for
+      -- out of budget: not worked out, Find a fix does it (out of pivots, or of Find a fix's
+      -- own budget: nothing will). Its free rates are a question of budget, not a choice to
+      -- ask the player for
       r.status = "UNSETTLED"
       for i = #r.problems, 1, -1 do
         local kind = r.problems[i].type
         if kind == "split" or kind == "anchor" or kind == "negative" then table.remove(r.problems, i) end
       end
-      if budget.pivots then r.too_complicated = true elseif how ~= "none" then r.complicated = true end
+      if budget.pivots or how == "full" then r.too_complicated = true elseif how ~= "none" then r.complicated = true end
     else
       -- no rates keep every factory forwards: the plan can't balance, and the diagnosis says
       -- what would close it (a split asked for here would only pin a ratio of factories that
@@ -294,9 +295,9 @@ function plan.solve(key, override, opts)
     local fixes, closed, solves, exhausted, counts, in_way = plan_lp.diagnose(lines, anchors, splits, budget)
     if in_way and #in_way > 0 then r.splits_in_way = in_way end
     r.diagnose_solves = solves
-    if exhausted and budget.pivots then
-      r.too_complicated = true -- the simplex gave up: no search will do better
-    elseif exhausted and how ~= "full" then
+    if exhausted and (budget.pivots or how == "full") then
+      r.too_complicated = true -- the simplex gave up, or Find a fix ran out: no search will do better
+    elseif exhausted then
       r.complicated = true -- the full search waits for Find a fix
     else
       r.fixes, r.fixes_close = fixes, closed

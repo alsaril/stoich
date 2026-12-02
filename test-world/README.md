@@ -62,6 +62,7 @@ has Space Age, Quality and Elevated rails). It works on a machine without a disp
 `local.env`. Its data folder is `test-world/.headless`.
 
 ```sh
+./run_headless.sh solver      # half a minute
 ./run_headless.sh mechanics   # 3 game hours in about 3 minutes
 ```
 
@@ -69,9 +70,12 @@ has Space Age, Quality and Elevated rails). It works on a machine without a disp
 |------|--------------|--------|
 | `mechanics` | The game's spoilage mechanics, for the Gleba plans (`docs/plan-gleba-*.md`): the `stoich-mechanics` mod adds test items and recipes with chosen spoil times, builds small experiments on a lab surface and measures them: how stacks merge, a product's freshness from its ingredients and from the craft's time, the product flags, belts, production statistics, a lab's use of packs by freshness, a biochamber's fuel, freshness against stock ÷ flow, and the prototype data (spoil times by quality, plants, towers, burners). Stoich is loaded too: that it loads in this version is a check of its own. | `mechanics.txt` |
 
-A check there is a mod with `on_tick` steps (there is no player to open a GUI, so the
-`stoich-debug` driver steps of the other modes don't apply); the map is made with `--create`
-and run with `--benchmark`, as fast as the machine goes.
+| `solver` | The test suite's plans (`stoich/tests/fixtures`) balanced in the game: `solver_plans.lua` packs each as a plan string's table (and writes what plain Lua answers), the `stoich-solver` mod imports them through the debug interface (`import_plan`) and balances each as after a change and as Find a fix does (`balance`). Passes when every answer is the same in the game as in plain Lua; lists each balance's time by the game's profiler. Needs `lua`. Run it after a change to the solver. | `solver.txt` |
+
+A check there is a mod with `on_tick` steps; the map is made with `--create` and run with
+`--benchmark`, as fast as the machine goes. There is no player to open a window, so the GUI
+steps of the other modes' drivers don't apply; the parts of the `stoich-debug` interface that
+need no player do (`import_plan`, `balance`, `factories`, `time_balance`).
 
 ## How it works
 

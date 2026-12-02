@@ -616,6 +616,17 @@ t.test("gui: admins-only mode blocks edits but not viewing", function()
   t.eq(settings.global["stoich-edit-permission"].value, "everyone")
   plus = mock.find(scr(p2), "plan_copies", { id = id, delta = 1 })
   t.eq(plus.enabled, true, "p2's window refreshed after the setting changed")
+  -- back to admins only: p2 made an admin has the buttons at once, and loses them again
+  settings.global["stoich-edit-permission"].value = "admins"
+  mock.fire("on_runtime_mod_setting_changed", { setting = "stoich-edit-permission", setting_type = "runtime-global" })
+  t.eq(mock.find(scr(p2), "plan_copies", { id = id, delta = 1 }).enabled, false)
+  p2.admin = true
+  mock.fire("on_player_promoted", { player_index = 2 })
+  t.eq(mock.find(scr(p2), "plan_copies", { id = id, delta = 1 }).enabled, true)
+  p2.admin = false
+  mock.fire("on_player_demoted", { player_index = 2 })
+  t.eq(mock.find(scr(p2), "plan_copies", { id = id, delta = 1 }).enabled, false)
+  settings.global["stoich-edit-permission"].value = "everyone"
 end)
 
 t.test("gui: stale save shows the conflict dialog; overwrite and reload work", function()
@@ -1328,6 +1339,16 @@ t.test("gui: the debug interface only exists when its hidden setting is on", fun
   t.truthy(next(debug.factories()), "the factories, for the screenshot driver")
   t.eq(table.concat(debug.plan_keys(), ","), "nauvis")
   t.eq(type(debug.splits("nauvis")), "table")
+  -- a plan for a test without a player: a string's table in, balanced on demand
+  local exchange, model = require("scripts.exchange"), require("scripts.model")
+  local all = {}
+  for _, id in ipairs(model.factory_ids("nauvis")) do all[#all + 1] = model.get(id) end
+  t.eq(debug.import_plan("copy", exchange.pack(all, "nauvis")), #all)
+  t.eq(debug.balance("copy").status, storage.plans.nauvis.result.status)
+  t.eq(debug.balance("copy", true).status, storage.plans.nauvis.result.status)
+  local none, why = debug.import_plan("copy", { fp = 99, factories = {} })
+  t.eq(none, nil)
+  t.eq(why, "newer-format")
   t.eq(debug.dialog(p.index), nil)
   click(p, "fac_new_recipe")
   t.eq(debug.dialog(p.index).kind, "recipe", "the open dialog's state")
@@ -2120,6 +2141,18 @@ t.test("gui: a plan too complicated to search after every change gets Find a fix
   -- the next change balances again: complicated again
   click(p, "plan_copies", { delta = 1 })
   t.eq(storage.plans.nauvis.result.complicated, true)
+  -- the search is an edit (its result is the plan's, for everyone): not for a viewer
+  settings.global["stoich-edit-permission"].value = "admins"
+  local p2 = mock.new_player(2, { admin = false })
+  mock.fire("on_player_joined_game", { player_index = 2 })
+  go(p2, "plan")
+  local button = mock.find(win(p2), "problem_find_fix")
+  t.eq(button.enabled, false)
+  -- (and the handler checks again: the setting can change under an open window)
+  require("scripts.gui.common").handlers.problem_find_fix(p2, button)
+  t.eq(storage.plans.nauvis.result.complicated, true, "nothing searched")
+  t.eq(storage.plans.nauvis.result.fixes, nil)
+  settings.global["stoich-edit-permission"].value = "everyone"
   plan_lp.AUTO_WORK = budget
 end)
 
@@ -2301,8 +2334,8 @@ end)
 t.test("gui: a plan the solver gives up on says so, even from Find a fix", function()
   local p = boot()
   local lp = require("scripts.lp")
-  local minimize = lp.minimize
-  lp.minimize = function(_, _, _, _) return nil, 0, "pivots" end -- out of pivots, every time
+  local minimize = lp.minimize_stages
+  lp.minimize_stages = function(_, _, _, _) return nil, 0, "pivots" end -- out of pivots, every time
   custom_factory("mine", { ["item/iron-ore"] = 2, ["custom/stone"] = 1 })
   custom_factory("plates", { ["item/iron-ore"] = -1, ["item/iron-plate"] = 1 })
   add_sink(p, "iron-plate", 60)
@@ -2314,7 +2347,7 @@ t.test("gui: a plan the solver gives up on says so, even from Find a fix", funct
   t.truthy(mock.text(win(p)):find("<stoich.too-complicated>", 1, true), "said, not an empty list")
   t.eq(mock.find(win(p), "problem_find_fix"), nil)
   t.eq(require("scripts.plan").find_fix("nauvis").too_complicated, true)
-  lp.minimize = minimize
+  lp.minimize_stages = minimize
 end)
 
 t.test("gui: every handler is reached by some scenario", function()

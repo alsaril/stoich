@@ -6,6 +6,7 @@ local research = require("scripts.research")
 local draft = require("scripts.draft")
 local scanner = require("scripts.scanner")
 local fp_util = require("scripts.util")
+local exchange = require("scripts.exchange")
 local common = require("scripts.gui.common")
 local window = require("scripts.gui.window")
 local editor = require("scripts.gui.editor")
@@ -45,6 +46,8 @@ script.on_configuration_changed(function()
   model.migrate()
   -- one void and one import per plan (saves from before could have several)
   for _, key in ipairs(model.plan_keys()) do draft.merge_boundaries(key, nil) end
+  -- ... and one split an item (a string imported before 0.5.3 could add a second)
+  for _, key in ipairs(model.plan_keys()) do model.merge_splits(key) end
   local bad = model.validate_all()
   for _, key in ipairs(model.plan_keys()) do
     for _, id in ipairs(model.factory_ids(key)) do plan.balance_factory(model.get(id)) end
@@ -102,6 +105,9 @@ local function research_changed()
 end
 script.on_event(defines.events.on_research_finished, research_changed)
 script.on_event(defines.events.on_research_reversed, research_changed)
+-- (a script or a command resetting a force's technologies or their effects changes them too)
+script.on_event(defines.events.on_technology_effects_reset, research_changed)
+script.on_event(defines.events.on_force_reset, research_changed)
 
 local function pending_signature()
   local parts = {}
@@ -120,6 +126,15 @@ script.on_nth_tick(60, function()
   research.check_pending()
   if pending_signature() ~= before then window.refresh_all() end
 end)
+
+-- With editing for admins only, a player made an admin (or no longer one) sees it in the
+-- open windows at once: what is enabled there is theirs to use.
+local function admin_changed(event)
+  local player = game.get_player(event.player_index)
+  if player and player.connected and model.edit_mode() == "admins" then window.rebuild_player(player) end
+end
+script.on_event(defines.events.on_player_promoted, admin_changed)
+script.on_event(defines.events.on_player_demoted, admin_changed)
 
 -- Window and tool -----------------------------------------------------------------------------------
 
@@ -428,6 +443,25 @@ if debug_setting and debug_setting.value then
           end
         end
       end
+    end,
+    --- Add a plan string's table (as exchange.pack makes it) to a plan: how a test without a
+    --- player gets its plans. Returns how many factories it added, or nil and why not.
+    import_plan = function(key, data)
+      local unpacked, why = exchange.unpack(data)
+      if not unpacked then return nil, why end
+      return #exchange.add_to_plan(unpacked, 1, key)
+    end,
+    --- Balance a plan as after a change, or (full) as Find a fix does, and return the
+    --- result. With a file, the game's profiler times it: "<label> <time>" is added to that
+    --- file in script-output.
+    balance = function(key, full, file, label)
+      local profiler = file and helpers.create_profiler()
+      local r = full and plan.find_fix(key) or plan.rebalance(key)
+      if profiler then
+        profiler.stop()
+        helpers.write_file(file, { "", label or key, " ", profiler, "\n" }, true)
+      end
+      return r
     end,
     --- Names of the surfaces that have a plan.
     plan_keys = function()

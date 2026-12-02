@@ -1,4 +1,22 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.5.3
+Date: 2026-12-02
+  Changes:
+    - What would close a plan that can't balance is worked out in a strict order instead of by weights: the least imported of what a sink asks for, then of what a factory makes, then of what nothing makes, then the least voided, then the fewest copies. A plan short of an input that flows in the thousands (one science pack a second behind 20 000 steam a second that nothing makes; a factory whose pump is missing) was told to import its product and build nothing; it now names the input. The real plans tried get the same fixes in the same time.
+    - A split is named as in the way (Remove split) only when the plan without it really imports less.
+    - Find a fix is an edit: with editing for admins only, other players see it disabled. It has a budget of its own (about ten seconds at worst, several times what the largest plan known needs); a plan that runs out says it is too large.
+    - A string's split on an item the plan already has a split on joins that split (the shares add up to 100 again), and an import that joins the plan's own brings its share along.
+    - With editing for admins only, a player made an admin (or no longer one) sees their windows change at once.
+  Bugfixes:
+    - A number too large to work with (400 digits in a field, 1e300 in a string) is refused; the plan showed "inf" copies and counted as balanced.
+    - Importing a string could add a second split on an item: it couldn't be opened or removed, and the plan asked for a split again. A save that has such a pair gets them joined.
+    - An import's share of a split was lost when the plan went through a string.
+    - Deleting a void or import left its shares in the plan's splits.
+    - Each "or instead" alternative is searched on its own: the search for one kept the restrictions of the one before, so some could be missed.
+    - A renamed surface's plan keeps its research notice.
+    - Marks on a hand-edited string's items (external, fluid) written with "|normal" are kept.
+    - Technologies reset by a script or a command are checked like research.
+---------------------------------------------------------------------------------------------------
 Version: 0.5.2
 Date: 2026-11-23
   Changes:

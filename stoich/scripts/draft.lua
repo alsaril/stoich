@@ -212,13 +212,14 @@ function draft.merge_boundaries(key, player_index)
             end
           end
           -- an import's share in a plan split goes with its item (every tier a condition
-          -- row stands for is a unit of its own: "<id>:<key>")
+          -- row stands for is a unit of its own: "<id>:<key>"), on top of the share the
+          -- plan's own import has there
           local prefix = plan.unit_id(f.id, "")
           for _, split in ipairs(p.splits) do
             for _, uid in ipairs(fp_util.sorted_keys(split.shares, function(a, b) return tostring(a) < tostring(b) end)) do
               if type(uid) == "string" and uid:sub(1, #prefix) == prefix then
                 local to = plan.unit_id(first.id, uid:sub(#prefix + 1))
-                if split.shares[to] == nil then split.shares[to] = split.shares[uid] end
+                split.shares[to] = (split.shares[to] or 0) + split.shares[uid]
                 split.shares[uid] = nil
               end
             end

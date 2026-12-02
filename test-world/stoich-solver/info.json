@@ -1,0 +1,9 @@
+{
+  "name": "stoich-solver",
+  "version": "0.0.1",
+  "title": "Stoich solver check",
+  "author": "test",
+  "description": "Balances the test suite's plans in the game, without a player (headless), and times them. Writes script-output/stoich-solver (test only).",
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1", "space-age", "stoich"]
+}

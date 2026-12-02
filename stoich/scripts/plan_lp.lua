@@ -3,9 +3,9 @@
 -- what would close a plan that can't balance (plan_lp.diagnose).
 --
 -- Every factory's copies and every void and import are variables, all >= 0 (no factory
--- backwards); every item balances and the sinks get their rates. The least voided per second
--- wins; imports cost far more than voids (the factories make what they can), importing what a
--- sink asks for most of all. Exact and deterministic: no search.
+-- backwards); every item balances and the sinks get their rates. The least imported wins, then
+-- the least voided, a kind at a time (plan_lp.STAGES): the factories make what they can.
+-- Exact and deterministic: no search.
 
 local solver = require("scripts.solver")
 local fp_util = require("scripts.util")
@@ -13,18 +13,32 @@ local lp = require("scripts.lp")
 
 local plan_lp = {}
 
--- Costs per item (or fluid unit) a second: voiding what nothing uses is cheapest, voiding
--- what a factory could still use dearer (the surplus is voided at the end of its chain: the
--- factories make what they can, and the plan stays settled), importing what nothing makes
--- dearer still, importing what a factory could make more, what a sink asks for most; running
--- a factory costs a little.
-plan_lp.FIX_COSTS = { void = 1, void_used = 3, import = 1000, import_made = 1e5, demanded = 1e7, factory = 1e-3 }
--- Work one plan balance may do in linear programs (Find a fix has no limit): settling the
--- voids' rates and the whole diagnosis share it, and a program stops inside when it is spent.
--- Counted in the simplex's arithmetic operations (lp.minimize), ~47 ns each in the game on an
--- M-series Mac (~16 ns in plain Lua 5.5), so ~0.5 s at most. Out of budget, the alternatives ("or
--- instead") stop; a plan that runs out before its first fixes is marked complicated.
+-- What the program minimizes, a stage at a time (lp.minimize_stages): each kind its stage and
+-- its weight per item (or fluid unit) a second inside it. First the imports, the one avoided
+-- most first: of what a sink asks for (the last resort: building nothing), of what a factory
+-- makes, of what nothing makes. Then the voids: one of what a factory could still use weighs
+-- more (the surplus is voided at the end of its chain: the factories make what they can, and
+-- the plan stays settled). Last the factories' copies: a tie goes to running less.
+-- Stages, not one row of weights: a weight is a strict order only while no rate is larger
+-- than the ratio of two weights, and fluids flow in the thousands (with an import at 1000
+-- voids, 20 000 steam a second cost more than the science pack they make).
+plan_lp.STAGES = {
+  demanded = { 1, 1 }, import_made = { 2, 1 }, import = { 3, 1 },
+  void = { 4, 1 }, void_used = { 4, 3 },
+  factory = { 5, 1 },
+}
+local N_STAGES, IMPORT_STAGES = 5, 3
+-- Work one plan balance may do in linear programs: settling the voids' rates and the whole
+-- diagnosis share it, and a program stops inside when it is spent.
+-- Counted in the simplex's arithmetic operations (lp.minimize_stages), ~47 ns each in the game
+-- on an M-series Mac (~16 ns in plain Lua 5.5), so ~0.5 s at most. Out of budget, the
+-- alternatives ("or instead") stop; a plan that runs out before its first fixes is marked
+-- complicated.
 plan_lp.AUTO_WORK = 10000000
+-- ... and what Find a fix may do: every peer runs it, so it ends too (~10 s at most; the
+-- largest plan known, recyclers of every quality, takes 36 M). A plan that runs out before its
+-- first fixes is too complicated.
+plan_lp.FULL_WORK = 200000000
 
 --- A work budget shared by the linear programs of one balance.
 --- @param work number? nil: no limit
@@ -121,46 +135,76 @@ local function new_model(lines, anchors, splits, budget, kind)
   return M
 end
 
---- Per item a second, what is voided or imported, as the player counts it.
+--- The stage and weight of what is voided or imported, as the player counts it.
 local function boundary_cost(M, key, sign)
-  local C = plan_lp.FIX_COSTS
-  if sign < 0 then return M.consumed[key] and C.void_used or C.void end
-  if M.demanded[key] then return C.demanded end
-  if M.made[key] then return C.import_made end
-  return C.import
+  local S = plan_lp.STAGES
+  if sign < 0 then return M.consumed[key] and S.void_used or S.void end
+  if M.demanded[key] then return S.demanded end
+  if M.made[key] then return S.import_made end
+  return S.import
 end
 
+--- @return table? { stage, weight } of a variable (nil: free)
 local function cost(M, v)
   if v.unit then
     if v.unit.item then
-      if M.kind.own_free then return 0 end
+      if M.kind.own_free then return nil end
       return boundary_cost(M, v.unit.item, v.unit.flow[v.unit.item] or -1)
     end
-    if v.unit.sink then return 0 end
-    -- running a factory costs a little: a surplus is voided where it comes out
-    return plan_lp.FIX_COSTS.factory
+    if v.unit.sink then return nil end
+    return plan_lp.STAGES.factory
   end
   return boundary_cost(M, v.key, v.sign)
+end
+
+--- Does a import less than b? Two lists of what is imported by stage (suggested imports
+--- only), compared a stage at a time: the first that differs decides.
+local function imports_less(a, b)
+  for k = 1, IMPORT_STAGES do
+    local tol = 1e-6 * math.max(a[k], b[k]) + 1e-9
+    if a[k] < b[k] - tol then return true end
+    if a[k] > b[k] + tol then return false end
+  end
+  return false
+end
+
+local function imports_any(a)
+  for k = 1, IMPORT_STAGES do
+    if a[k] > 1e-9 then return true end
+  end
+  return false
 end
 
 -- Solving -------------------------------------------------------------------------------------
 
 --- One linear program without the forbidden variables.
 --- @return table? rates (suggested voids > 0 and imports < 0, by key), table counts (by
----   variable), table voided (by key, the plan's voids too), number import_cost; nil: no
----   answer (budget.exhausted: out of budget or pivots, else infeasible)
+---   variable), table voided (by key, the plan's voids too), number[] imported (the suggested
+---   imports, weighted, by import stage); nil: no answer (budget.exhausted: out of budget or
+---   pivots, else infeasible)
 local function run(M, forbidden)
   local budget = M.budget
   if budget.work and budget.spent >= budget.work then
     budget.exhausted = true
     return nil
   end
-  local cols, c = {}, {}
+  -- the columns, and a cost vector for each stage some column is in
+  local cols, by_stage, cost_of = {}, {}, {}
   for i, v in ipairs(M.vars) do
     if not forbidden[i] then
-      cols[#cols + 1] = i
-      c[#c + 1] = cost(M, v)
+      local j = #cols + 1
+      cols[j] = i
+      local sw = cost(M, v)
+      if sw then
+        by_stage[sw[1]] = by_stage[sw[1]] or {}
+        by_stage[sw[1]][j] = sw[2]
+        cost_of[j] = sw
+      end
     end
+  end
+  local stages = {}
+  for k = 1, N_STAGES do
+    if by_stage[k] then stages[#stages + 1] = by_stage[k] end
   end
   local A, b = {}, {}
   for i = 1, #M.keys do A[i], b[i] = {}, 0 end
@@ -192,17 +236,21 @@ local function run(M, forbidden)
     A[#A + 1], b[#b + 1] = row, rhs
   end
   M.solves = M.solves + 1
-  local x, _, why, work = lp.minimize(c, A, b, #cols, nil, budget.work and (budget.work - budget.spent) or nil)
+  local x, _, why, work = lp.minimize_stages(stages, A, b, #cols, nil, budget.work and (budget.work - budget.spent) or nil)
   budget.spent = budget.spent + (work or 0)
   -- out of the work allowed: out of budget, even inside one program
   if why == "work" then budget.exhausted = true end
   -- out of pivots says nothing about the plan, and no budget helps: too complicated
   if why == "pivots" then budget.exhausted, budget.pivots = true, true end
   if not x then return nil end
-  local rates, counts, voided, import_cost = {}, {}, {}, 0
+  local rates, counts, voided, imported = {}, {}, {}, {}
+  for k = 1, IMPORT_STAGES do imported[k] = 0 end
   for j, i in ipairs(cols) do
     local v = M.vars[i]
-    if not v.unit and v.sign > 0 then import_cost = import_cost + c[j] * x[j] end
+    if not v.unit and v.sign > 0 then
+      local sw = cost_of[j]
+      imported[sw[1]] = imported[sw[1]] + sw[2] * x[j]
+    end
     if v.unit then
       counts[i] = x[j]
       if v.unit.item and x[j] > 0 then
@@ -215,7 +263,7 @@ local function run(M, forbidden)
       if v.sign < 0 then voided[v.key] = (voided[v.key] or 0) + x[j] end
     end
   end
-  return rates, counts, voided, import_cost
+  return rates, counts, voided, imported
 end
 
 --- The program with the two rules the costs can't express, by solving again:
@@ -225,10 +273,16 @@ end
 ---    into something to void (batteries into accumulators): those outputs aren't voided, so
 ---    it runs for what is used. A byproduct nothing uses (a recycler's rare plates) doesn't count.
 --- The rules are preferences: a ban that leaves no answer at all is undone, not made again,
---- and the last answer stands.
+--- and the last answer stands. Out of budget while the rules are applied there is no answer,
+--- though one without them is in hand: fixes that run a factory only to void wouldn't be the
+--- ones Find a fix gives, so the plan waits for it (complicated) rather than show others.
+--- @param banned table { [variable] = true } left out from the start (not changed: the rules'
+---   bans are this call's own)
 --- @param keep_pointless boolean? no rule 1 (an alternative: "or instead, bricks")
---- @return table? rates, table counts, number import_cost
-local function solve_closing(M, forbidden, keep_pointless)
+--- @return table? rates, table counts, number[] imported (see run)
+local function solve_closing(M, banned, keep_pointless)
+  local forbidden = {}
+  for i in pairs(banned) do forbidden[i] = true end
   local kept, last, step = {}, nil, nil
   local function ban(i)
     if kept[i] or forbidden[i] then return false end
@@ -237,16 +291,16 @@ local function solve_closing(M, forbidden, keep_pointless)
     return true
   end
   for _ = 1, 2 * #M.vars + 2 do
-    local rates, counts, voided, import_cost = run(M, forbidden)
+    local rates, counts, voided, imported = run(M, forbidden)
     if not rates then
       if M.budget.exhausted or not last then return nil end
       for _, i in ipairs(step) do
         forbidden[i] = nil
         kept[i] = true
       end
-      rates, counts, voided, import_cost = last[1], last[2], last[3], last[4]
+      rates, counts, voided, imported = last[1], last[2], last[3], last[4]
     end
-    last, step = { rates, counts, voided, import_cost }, {}
+    last, step = { rates, counts, voided, imported }, {}
     local changed = false
     for i, v in ipairs(M.vars) do
       local u = v.unit
@@ -273,7 +327,7 @@ local function solve_closing(M, forbidden, keep_pointless)
       end
       if changed then break end
     end
-    if not changed then return rates, counts, import_cost end
+    if not changed then return rates, counts, imported end
   end
   return nil
 end
@@ -360,21 +414,23 @@ function plan_lp.diagnose(lines, anchors, splits, work)
     local M = new_model(lines, anchors, list, budget, DIAGNOSE)
     return M, solve_closing(M, {})
   end
-  local M, rates, var_counts, import_cost = attempt(splits)
+  local M, rates, var_counts, imported = attempt(splits)
   -- a split of the player's can hold factories at a ratio the plan can't run (recyclers of
   -- every quality at the same copies, scrap tied to a recycler nothing feeds). When the plan
   -- without its splits imports less, the splits its answer breaks are in the way: the fixes
-  -- shown are without them (one more program, whatever the number of splits)
+  -- shown are without them. Both sides under the same closing rules (a rule's ban, not a
+  -- split, could be what the difference is), and the splits are named only when the plan
+  -- without the broken ones does import less.
   local in_way = {}
-  if rates and import_cost > 0 and splits and #splits > 0 then
-    local free = new_model(lines, anchors, {}, budget, DIAGNOSE)
-    local _, free_counts, _, free_cost = run(free, {})
-    if free_counts and free_cost < import_cost * (1 - 1e-6) then
-      local kept
-      in_way, kept = broken_splits(free, free_counts, splits)
-      if #in_way > 0 then
-        local M2, rates2, counts2 = attempt(kept)
-        if rates2 then M, rates, var_counts = M2, rates2, counts2 else in_way = {} end
+  if rates and imports_any(imported) and splits and #splits > 0 then
+    local free, _, free_counts, free_imported = attempt({})
+    if free_counts and imports_less(free_imported, imported) then
+      local broken, kept = broken_splits(free, free_counts, splits)
+      if #broken > 0 then
+        local M2, rates2, counts2, imported2 = attempt(kept)
+        if rates2 and imports_less(imported2, imported) then
+          M, rates, var_counts, in_way = M2, rates2, counts2, broken
+        end
       end
     end
   end
@@ -386,6 +442,8 @@ function plan_lp.diagnose(lines, anchors, splits, work)
   end
   -- alternatives: without this fix, one other item (the same way) does instead
   for i, g in ipairs(found) do
+    -- without the fix's own variables, then without each alternative's found (the closing
+    -- rules' bans are each program's own: one answer's don't hold for the next)
     local forbidden = vars_of(M, g)
     for _ = 1, 6 do
       -- (an alternative may run a factory only to void its output: "or instead, bricks")

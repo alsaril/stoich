@@ -378,7 +378,8 @@ function problems.render(parent, player, mode, result, ctx, limit)
         style = "info_label" })
       explain.style.single_line = false
       explain.style.maximal_width = 480
-      row.add({ type = "button", caption = L("find-fix"), tooltip = L("find-fix-tooltip"), tags = { fp = "problem_find_fix", mode = mode } })
+      row.add({ type = "button", caption = L("find-fix"), tooltip = L("find-fix-tooltip"), enabled = ctx.can_edit,
+        tags = { fp = "problem_find_fix", mode = mode } })
     end
   end
   if fixes then
@@ -434,9 +435,10 @@ handlers.problem_split = function(player, element)
   a.add_split(player, item)
 end
 
+-- (the result is the plan's, for everyone, and the search runs on every peer: an edit)
 handlers.problem_find_fix = function(player, element)
   local a = scopes[element.tags.mode]
-  if a and a.find_fix then a.find_fix(player) end
+  if a and a.find_fix and common.ctx(player).can_edit then a.find_fix(player) end
 end
 
 handlers.problem_anchor = function(player, element)

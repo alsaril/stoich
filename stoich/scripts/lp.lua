@@ -9,6 +9,15 @@
 -- (the first improving column, the lowest basis index on a tie) can't cycle, and the same
 -- program always takes the same pivots. (Dantzig's rule, the most improving column, was
 -- tried: on real plans it did no less work overall and stalled on one.)
+--
+-- Costs can come in stages (lp.minimize_stages): the first is minimized, then the second among
+-- the answers that keep the first at its minimum, and so on: a strict order between kinds of
+-- cost, which no set of weights in one row gives once the rates differ by more than the
+-- weights. No rows are added. At a stage's optimum the cost of any feasible x is the optimum
+-- plus the reduced costs (all >= 0) times x over the non-basic columns: a column whose reduced
+-- cost is positive would raise it, so it is held at 0 from there on; one at 0 is the freedom
+-- the later stages have. The basic columns move freely. The stages share the tableau: each
+-- starts where the last ended.
 
 local lp = {}
 
@@ -16,16 +25,16 @@ local EPS = 1e-9
 -- the objective row is worked out again from the tableau this often (rounding drift)
 local REFRESH = 64
 
---- @param c number[] costs (n)
+--- @param stages table[] cost vectors { [j] = cost >= 0 } (sparse), the most important first
 --- @param A table[] rows (m) of { [j] = coefficient } (sparse)
 --- @param b number[] right-hand sides (m)
 --- @param n integer variables
---- @param max_iter integer? pivots allowed (default 50 x (m + n))
+--- @param max_iter integer? pivots allowed, all stages together (default 50 x (m + n))
 --- @param max_work number? work allowed (a budget's rest); nil: no limit
 --- @return number[]? x the optimum, integer pivots, string? why there is none: "infeasible"
 ---   (no x >= 0 meets the rows), "pivots" (out of pivots) or "work" (out of work allowed),
 ---   integer work (arithmetic operations done: what a budget counts)
-function lp.minimize(c, A, b, n, max_iter, max_work)
+function lp.minimize_stages(stages, A, b, n, max_iter, max_work)
   local m = #A
   max_iter = max_iter or 50 * (m + n)
   -- tableau: m rows over n + m columns (the artificials), right-hand side last
@@ -106,8 +115,8 @@ function lp.minimize(c, A, b, n, max_iter, max_work)
     pivots = pivots + 1
   end
 
-  -- minimize cost over the columns allowed (cols[j] true); returns nil when done, else why
-  -- it stopped ("pivots", "work")
+  -- minimize cost over the columns allowed (cols[j] true); returns nil and the reduced costs
+  -- it ended on (worked out afresh) when done, else why it stopped ("pivots", "work")
   local function run(cost, cols)
     local z = objective(cost)
     local since = 0
@@ -155,7 +164,7 @@ function lp.minimize(c, A, b, n, max_iter, max_work)
         z = objective(cost)
         since = 0
       else
-        return nil
+        return nil, z
       end
     end
   end
@@ -182,17 +191,45 @@ function lp.minimize(c, A, b, n, max_iter, max_work)
       end
     end
   end
-  -- phase 2: the costs, real columns only
-  local real = {}
-  for j = 1, n do real[j] = true end
-  stop = run(c, real)
-  if stop then return nil, pivots, stop, work end
+  -- phase 2: the costs, real columns only, a stage at a time
+  local allowed = {}
+  for j = 1, n do allowed[j] = true end
+  for k, cost in ipairs(stages) do
+    -- (a stage none of whose columns is still free has nothing to choose)
+    local any = false
+    for j, v in pairs(cost) do
+      if v ~= 0 and allowed[j] then
+        any = true
+        break
+      end
+    end
+    if any then
+      local z
+      stop, z = run(cost, allowed)
+      if stop then return nil, pivots, stop, work end
+      if k < #stages then
+        -- hold at 0 what would raise this stage: non-basic, reduced cost above 0
+        local basic = {}
+        for i = 1, m do basic[basis[i]] = true end
+        for j = 1, n do
+          if allowed[j] and not basic[j] and z[j] > EPS then allowed[j] = nil end
+        end
+        work = work + n
+      end
+    end
+  end
   local x = {}
   for j = 1, n do x[j] = 0 end
   for i = 1, m do
     if basis[i] <= n then x[basis[i]] = T[i][width] end
   end
   return x, pivots, nil, work
+end
+
+--- One cost vector: minimize c·x. See lp.minimize_stages.
+--- @param c number[] costs (n)
+function lp.minimize(c, A, b, n, max_iter, max_work)
+  return lp.minimize_stages({ c }, A, b, n, max_iter, max_work)
 end
 
 return lp

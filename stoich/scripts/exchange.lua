@@ -68,9 +68,10 @@ local function str(v, max)
   return v:sub(1, max or 200)
 end
 
+-- (a number beyond what a plan can hold is no number: 1e300 overflows at the first product)
 local function num(v)
   local n = tonumber(v)
-  if n == nil or n ~= n or n == math.huge or n == -math.huge then return nil end
+  if n == nil or not fp_util.sane_number(n) then return nil end
   return n
 end
 
@@ -87,7 +88,8 @@ exchange.item_key = item_key
 local function key_set(list)
   local out = {}
   for _, k in ipairs(type(list) == "table" and list or {}) do
-    if item_key(k) then out[k] = true end
+    local key = item_key(k)
+    if key then out[key] = true end
   end
   return out
 end
@@ -263,6 +265,18 @@ function exchange.unpack(data)
   return result
 end
 
+--- A plan unit's id in a split: a factory's (a number), or a void's or import's unit
+--- ("<id>:<item key>", one per item).
+local function unit_id(v)
+  if type(v) == "string" then
+    local id, key = v:match("^(%d+):(.+)$")
+    key = item_key(key)
+    if id and key and num(id) then return plan.unit_id(num(id), key) end
+    return nil
+  end
+  return num(v)
+end
+
 function exchange.unpack_unchecked(data)
   local out = { factories = {}, splits = {}, quality = data.quality == true or nil }
   for _, s in ipairs(data.factories) do
@@ -273,7 +287,7 @@ function exchange.unpack_unchecked(data)
     if item then
       local shares = {}
       for _, pair in ipairs(type(sp.shares) == "table" and sp.shares or {}) do
-        local id = type(pair) == "table" and num(pair[1])
+        local id = type(pair) == "table" and unit_id(pair[1])
         local v = type(pair) == "table" and num(pair[2])
         if id and v then shares[id] = v end
       end
@@ -303,15 +317,20 @@ function exchange.add_to_plan(unpacked, player_index, key)
   for _, sp in ipairs(unpacked.splits or {}) do
     local shares, n = {}, 0
     for old, pct in pairs(sp.shares) do
-      if remap[old] then
-        shares[remap[old]] = pct
+      -- a factory's id, or the unit of a void or import ("<id>:<item key>")
+      local id, item = plan.unit_owner(old)
+      local new = id and remap[id]
+      if new then
+        shares[item and plan.unit_id(new, item) or new] = pct
         n = n + 1
       end
     end
-    if n >= 2 then p.splits[#p.splits + 1] = { item = sp.item, shares = shares, match_usage = sp.match_usage } end
+    -- (a split on an item the plan has a split on joins it)
+    if n >= 2 then model.add_plan_split(p, { item = sp.item, shares = shares, match_usage = sp.match_usage }) end
   end
   if unpacked.quality then p.quality = true end
-  -- a void or import that came along joins the plan's own (one of each per plan)
+  -- a void or import that came along joins the plan's own (one of each per plan), and its
+  -- shares in the splits with it
   draft.merge_boundaries(key, player_index)
   return added
 end

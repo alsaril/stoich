@@ -1,6 +1,12 @@
 # Plan: a lexicographic program for settling and diagnosis
 
-Status: planned, not started. Written 2026-12-02 after the 0.5.2 review.
+Status: done in 0.5.3, with the changes of "To change in the plan" below: `lp.minimize_stages`
+beside `lp.minimize` (one vector), the import totals summed in `plan_lp`, `FIX_COSTS` gone
+(`plan_lp.STAGES`), the cases and three more fixtures in the snapshot before the change. The
+snapshot then changed in three places: the two cases this is for, and the tie on
+`fulgora_recyclers`. `docs/solver.md` describes the stages, with the timings in the game
+(`test-world/run_headless.sh solver`: the same as 0.5.2, and the same answers as plain Lua).
+Written 2026-12-02 after the 0.5.2 review.
 
 ## Why
 

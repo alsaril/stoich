@@ -137,11 +137,49 @@ function model.rename_plan(old, new)
   if not p or old == new or model.has_plan(new) then return false end
   storage.plans[new] = p
   storage.plans[old] = nil
+  -- its research notice goes along
+  if storage.pending and storage.pending[old] then
+    storage.pending[new] = storage.pending[old]
+    storage.pending[old] = nil
+  end
   for _, state in pairs(storage.players) do
     if state.plan == old then state.plan = new end
     if state.draft and state.draft.plan == old then state.draft.plan = new end
   end
   return true
+end
+
+--- Add a split to a plan. A plan has one split an item (the window finds a split by its
+--- item): when it has one already, the newcomers join it. Each side keeps its own ratios and
+--- counts for what its shares add up to, and together they are 100 again.
+function model.add_plan_split(p, split)
+  for _, own in ipairs(p.splits) do
+    if own.item == split.item then
+      for id, v in pairs(split.shares) do
+        if own.shares[id] == nil then own.shares[id] = v end
+      end
+      local ids = fp_util.sorted_keys(own.shares, function(a, b) return tostring(a) < tostring(b) end)
+      local total = 0
+      for _, id in ipairs(ids) do total = total + own.shares[id] end
+      if total > 0 then
+        for _, id in ipairs(ids) do own.shares[id] = own.shares[id] * 100 / total end
+      end
+      return
+    end
+  end
+  p.splits[#p.splits + 1] = split
+end
+
+--- One split an item in a plan: a string imported before 0.5.3 could add a second, which the
+--- window couldn't open or remove.
+--- @return boolean merged
+function model.merge_splits(key)
+  local p = storage.plans[key]
+  if not p then return false end
+  local all = p.splits
+  p.splits = {}
+  for _, split in ipairs(all) do model.add_plan_split(p, split) end
+  return #p.splits < #all
 end
 
 --- The plan a factory (or sink, void, import) belongs to; ids are unique across plans.
@@ -308,8 +346,15 @@ function model.delete_factory(id, player_index)
   if not plan then return false end
   local f = plan.factories[id]
   plan.factories[id] = nil
-  -- Drop this factory from plan splits.
-  for _, split in ipairs(plan.splits) do split.shares[id] = nil end
+  -- Drop this factory from plan splits: its own share, and (a void or import) those of its
+  -- units, "<id>:<item key>"
+  local prefix = id .. ":"
+  for _, split in ipairs(plan.splits) do
+    split.shares[id] = nil
+    for uid in pairs(split.shares) do
+      if type(uid) == "string" and uid:sub(1, #prefix) == prefix then split.shares[uid] = nil end
+    end
+  end
   model.log(player_index, { "stoich.log-deleted" }, f.name, key)
   return true, key
 end

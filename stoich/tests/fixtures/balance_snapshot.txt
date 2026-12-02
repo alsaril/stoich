@@ -433,3 +433,444 @@ copies upcycler #1 2.5
 copies set by upcycler #1 item/iron-gear-wheel
 void item/iron-gear-wheel|rare 0.025
 void item/iron-gear-wheel|uncommon 0.125
+== a fluid nothing makes, two factories from the sink's item
+-- balance 1
+status CONFLICT with_fixes fixes_close
+problem conflict fluid/steam
+fix fluid/steam=-20000 or fluid/water,item/automation-science-pack
+copies science #1 1
+copies water #2 200
+== a factory without its pump: 5 000 and 20 000 water an item
+-- balance 1
+status CONFLICT with_fixes fixes_close
+problem conflict fluid/water
+fix fluid/water=-5000 or item/plastic-bar
+copies plastic #1 1
+-- balance 2
+status CONFLICT with_fixes fixes_close
+problem conflict fluid/water
+fix fluid/water=-20000 or item/plastic-bar
+copies plastic #1 1
+== an oil factory whose gas leaves 400 heavy oil over, used or not
+-- balance 1
+status CONFLICT with_fixes fixes_close
+problem conflict fluid/heavy-oil
+fix fluid/heavy-oil=400
+copies crude #2 1
+copies oil #1 1
+-- balance 2
+status CONFLICT with_fixes fixes_close
+problem conflict fluid/heavy-oil,fluid/lubricant,fluid/petroleum-gas
+fix fluid/heavy-oil=399
+copies crude #2 1
+copies lube #3 1
+copies oil #1 1
+== fulgora: fulgora_scrap_plan.json, as saved and with Find a fix
+-- balance 1
+status CONFLICT with_fixes fixes_close
+problem conflict item/electronic-circuit
+problem conflict item/electronic-circuit,item/iron-gear-wheel
+fix item/advanced-circuit=0.276547 item/advanced-circuit|uncommon=0.0288892 item/advanced-circuit|rare=0.00320991
+fix item/battery=0.00864638 item/battery|uncommon=0.038519 item/battery|rare=0.00427989
+fix item/concrete=0.553093 item/concrete|uncommon=0.0577785 item/concrete|rare=0.00641983
+fix item/copper-cable=0.276547 item/copper-cable|uncommon=0.0288892 item/copper-cable|rare=0.00320991
+fix item/copper-plate=-0.028578
+fix item/electronic-circuit=-0.205761
+fix item/holmium-ore|rare=0.00106997
+fix item/ice=0.428313 item/ice|uncommon=0.0481487 item/ice|rare=0.00534986
+fix item/iron-gear-wheel=1.84364 item/iron-gear-wheel|uncommon=0.192595 item/iron-gear-wheel|rare=0.0213994
+fix item/iron-plate=-0.123457 or item/accumulator
+fix item/low-density-structure=0.0921822 item/low-density-structure|uncommon=0.00962974 item/low-density-structure|rare=0.00106997
+fix item/plastic-bar=-0.028578
+fix item/processing-unit=0.184364 item/processing-unit|uncommon=0.0192595 item/processing-unit|rare=0.00213994
+fix item/solid-fuel=0.645275 item/solid-fuel|uncommon=0.0674082 item/solid-fuel|rare=0.0074898
+fix item/steel-plate=0.368729 item/steel-plate|uncommon=0.038519 item/steel-plate|rare=0.00427989
+fix item/stone=0.165459 item/stone|uncommon=0.0337041 item/stone|rare=0.00427989
+copies Accumulator #14 0.308642
+copies Electrolyte #10 0.785894
+copies Electromagnetic science pack #13 0.925926
+copies Heavy oil #4 0.00146859
+copies Holmium plate #9 0.141353
+copies Holmium solution #7 0.658444
+copies Holmium solution #8 0.0687839
+copies Iron gear wheel (Rare) #3 0.535843
+copies Light oil #5 0.00501368
+copies Scrap #1 0.529228
+copies Supercapacitor #11 0.514403
+copies Superconductor #12 0.14289
+copies Water #6 0.0162987
+-- balance 2
+status CONFLICT with_fixes fixes_close
+problem conflict item/electronic-circuit
+problem conflict item/electronic-circuit,item/iron-gear-wheel
+fix item/advanced-circuit=0.276547 item/advanced-circuit|uncommon=0.0288892 item/advanced-circuit|rare=0.00320991
+fix item/battery=0.00864638 item/battery|uncommon=0.038519 item/battery|rare=0.00427989
+fix item/concrete=0.553093 item/concrete|uncommon=0.0577785 item/concrete|rare=0.00641983
+fix item/copper-cable=0.276547 item/copper-cable|uncommon=0.0288892 item/copper-cable|rare=0.00320991
+fix item/copper-plate=-0.028578
+fix item/electronic-circuit=-0.205761
+fix item/holmium-ore|rare=0.00106997
+fix item/ice=0.428313 item/ice|uncommon=0.0481487 item/ice|rare=0.00534986
+fix item/iron-gear-wheel=1.84364 item/iron-gear-wheel|uncommon=0.192595 item/iron-gear-wheel|rare=0.0213994
+fix item/iron-plate=-0.123457 or item/accumulator
+fix item/low-density-structure=0.0921822 item/low-density-structure|uncommon=0.00962974 item/low-density-structure|rare=0.00106997
+fix item/plastic-bar=-0.028578
+fix item/processing-unit=0.184364 item/processing-unit|uncommon=0.0192595 item/processing-unit|rare=0.00213994
+fix item/solid-fuel=0.645275 item/solid-fuel|uncommon=0.0674082 item/solid-fuel|rare=0.0074898
+fix item/steel-plate=0.368729 item/steel-plate|uncommon=0.038519 item/steel-plate|rare=0.00427989
+fix item/stone=0.165459 item/stone|uncommon=0.0337041 item/stone|rare=0.00427989
+copies Accumulator #14 0.308642
+copies Electrolyte #10 0.785894
+copies Electromagnetic science pack #13 0.925926
+copies Heavy oil #4 0.00146859
+copies Holmium plate #9 0.141353
+copies Holmium solution #7 0.658444
+copies Holmium solution #8 0.0687839
+copies Iron gear wheel (Rare) #3 0.535843
+copies Light oil #5 0.00501368
+copies Scrap #1 0.529228
+copies Supercapacitor #11 0.514403
+copies Superconductor #12 0.14289
+copies Water #6 0.0162987
+== fulgora: fulgora_recyclers_plan.json, as saved and with Find a fix
+-- balance 1
+status CONFLICT with_fixes fixes_close
+problem conflict fluid/electrolyte,fluid/holmium-solution,fluid/light-oil,fluid/water,item/advanced-circuit,item/battery,item/electromagnetic-science-pack,item/electronic-circuit,item/holmium-plate,item/ice,item/iron-gear-wheel,item/iron-plate,item/superconductor
+problem conflict fluid/electrolyte,fluid/holmium-solution,item/advanced-circuit,item/battery,item/electromagnetic-science-pack,item/electronic-circuit,item/holmium-ore,item/holmium-ore|uncommon,item/holmium-plate,item/iron-gear-wheel,item/iron-plate,item/superconductor
+problem conflict fluid/electrolyte,fluid/holmium-solution,item/advanced-circuit,item/battery,item/electromagnetic-science-pack,item/electronic-circuit,item/holmium-ore,item/holmium-plate,item/iron-gear-wheel,item/iron-plate,item/stone|uncommon,item/superconductor
+problem conflict fluid/electrolyte,item/advanced-circuit,item/battery,item/electromagnetic-science-pack,item/electronic-circuit,item/holmium-ore,item/iron-gear-wheel,item/iron-plate,item/stone
+problem conflict item/accumulator,item/advanced-circuit,item/battery,item/electromagnetic-science-pack,item/electronic-circuit,item/iron-gear-wheel,item/iron-plate
+problem conflict item/advanced-circuit,item/battery,item/electromagnetic-science-pack,item/electronic-circuit,item/iron-gear-wheel,item/iron-plate,item/supercapacitor
+fix item/battery=0.252303
+fix item/copper-cable=0.615651
+fix item/holmium-ore=0.0512843 item/holmium-ore|uncommon=0.0159931
+fix item/ice=0.732884
+fix item/iron-gear-wheel=2.78635
+fix item/plastic-bar=0.177183
+fix item/stone=0.4043 item/stone|uncommon=0.0639723
+copies Accumulator #14 0.308642
+copies Advanced circuit recycling #16 0.430583
+copies Copper cable recycling #15 0.0099672
+copies Electrolyte #10 0.785894
+copies Electromagnetic science pack #13 0.925926
+copies Heavy oil #4 0.00146859
+copies Holmium plate #9 0.141353
+copies Holmium solution #7 0.727228
+copies Holmium solution #8 0
+copies Iron gear wheel (Rare) #3 0.889929
+copies Iron gear wheel recycling #18 0.0215292
+copies Light oil #5 0.00501368
+copies Scrap #1 0.878942
+copies Supercapacitor #11 0.514403
+copies Superconductor #12 0.14289
+copies Water #6 0.0162987
+copies set by Advanced circuit recycling #16 item/copper-cable,item/electronic-circuit,item/plastic-bar
+copies set by Copper cable recycling #15 item/copper-plate
+copies set by Iron gear wheel (Rare) #3 item/advanced-circuit,item/battery,item/copper-cable,item/holmium-ore,item/holmium-ore|uncommon,item/ice,item/iron-gear-wheel,item/stone,item/stone|uncommon
+copies set by Iron gear wheel recycling #18 item/iron-plate
+void item/advanced-circuit|rare 0.00533103
+void item/advanced-circuit|uncommon 0.0479793
+void item/battery|rare 0.00710804
+void item/battery|uncommon 0.0639723
+void item/concrete 0.918577
+void item/concrete|rare 0.0106621
+void item/concrete|uncommon 0.0959585
+void item/copper-cable|rare 0.0101076
+void item/copper-cable|uncommon 0.0909687
+void item/copper-plate|rare 0.000331708
+void item/copper-plate|uncommon 0.00298538
+void item/electronic-circuit|rare 0.0023883
+void item/electronic-circuit|uncommon 0.0214947
+void item/holmium-ore|rare 0.00177701
+void item/ice|rare 0.00888505
+void item/ice|uncommon 0.0799654
+void item/iron-gear-wheel|rare 0.0355402
+void item/iron-gear-wheel|uncommon 0.319862
+void item/iron-plate|rare 0.00143298
+void item/iron-plate|uncommon 0.0128968
+void item/low-density-structure 0.153096
+void item/low-density-structure|rare 0.00177701
+void item/low-density-structure|uncommon 0.0159931
+void item/plastic-bar|rare 0.0023883
+void item/plastic-bar|uncommon 0.0214947
+void item/processing-unit 0.306192
+void item/processing-unit|rare 0.00355402
+void item/processing-unit|uncommon 0.0319862
+void item/solid-fuel 1.07167
+void item/solid-fuel|rare 0.0124391
+void item/solid-fuel|uncommon 0.111952
+void item/steel-plate 0.612385
+void item/steel-plate|rare 0.00710804
+void item/steel-plate|uncommon 0.0639723
+void item/stone|rare 0.00710804
+-- balance 2
+status CONFLICT with_fixes fixes_close
+problem conflict fluid/electrolyte,fluid/holmium-solution,fluid/light-oil,fluid/water,item/advanced-circuit,item/battery,item/electromagnetic-science-pack,item/electronic-circuit,item/holmium-plate,item/ice,item/iron-gear-wheel,item/iron-plate,item/superconductor
+problem conflict fluid/electrolyte,fluid/holmium-solution,item/advanced-circuit,item/battery,item/electromagnetic-science-pack,item/electronic-circuit,item/holmium-ore,item/holmium-ore|uncommon,item/holmium-plate,item/iron-gear-wheel,item/iron-plate,item/superconductor
+problem conflict fluid/electrolyte,fluid/holmium-solution,item/advanced-circuit,item/battery,item/electromagnetic-science-pack,item/electronic-circuit,item/holmium-ore,item/holmium-plate,item/iron-gear-wheel,item/iron-plate,item/stone|uncommon,item/superconductor
+problem conflict fluid/electrolyte,item/advanced-circuit,item/battery,item/electromagnetic-science-pack,item/electronic-circuit,item/holmium-ore,item/iron-gear-wheel,item/iron-plate,item/stone
+problem conflict item/accumulator,item/advanced-circuit,item/battery,item/electromagnetic-science-pack,item/electronic-circuit,item/iron-gear-wheel,item/iron-plate
+problem conflict item/advanced-circuit,item/battery,item/electromagnetic-science-pack,item/electronic-circuit,item/iron-gear-wheel,item/iron-plate,item/supercapacitor
+fix item/battery=0.252303
+fix item/copper-cable=0.615651
+fix item/holmium-ore=0.0512843 item/holmium-ore|uncommon=0.0159931
+fix item/ice=0.732884
+fix item/iron-gear-wheel=2.78635
+fix item/plastic-bar=0.177183
+fix item/stone=0.4043 item/stone|uncommon=0.0639723
+copies Accumulator #14 0.308642
+copies Advanced circuit recycling #16 0.430583
+copies Copper cable recycling #15 0.0099672
+copies Electrolyte #10 0.785894
+copies Electromagnetic science pack #13 0.925926
+copies Heavy oil #4 0.00146859
+copies Holmium plate #9 0.141353
+copies Holmium solution #7 0.727228
+copies Holmium solution #8 0
+copies Iron gear wheel (Rare) #3 0.889929
+copies Iron gear wheel recycling #18 0.0215292
+copies Light oil #5 0.00501368
+copies Scrap #1 0.878942
+copies Supercapacitor #11 0.514403
+copies Superconductor #12 0.14289
+copies Water #6 0.0162987
+copies set by Advanced circuit recycling #16 item/copper-cable,item/electronic-circuit,item/plastic-bar
+copies set by Copper cable recycling #15 item/copper-plate
+copies set by Iron gear wheel (Rare) #3 item/advanced-circuit,item/battery,item/copper-cable,item/holmium-ore,item/holmium-ore|uncommon,item/ice,item/iron-gear-wheel,item/stone,item/stone|uncommon
+copies set by Iron gear wheel recycling #18 item/iron-plate
+void item/advanced-circuit|rare 0.00533103
+void item/advanced-circuit|uncommon 0.0479793
+void item/battery|rare 0.00710804
+void item/battery|uncommon 0.0639723
+void item/concrete 0.918577
+void item/concrete|rare 0.0106621
+void item/concrete|uncommon 0.0959585
+void item/copper-cable|rare 0.0101076
+void item/copper-cable|uncommon 0.0909687
+void item/copper-plate|rare 0.000331708
+void item/copper-plate|uncommon 0.00298538
+void item/electronic-circuit|rare 0.0023883
+void item/electronic-circuit|uncommon 0.0214947
+void item/holmium-ore|rare 0.00177701
+void item/ice|rare 0.00888505
+void item/ice|uncommon 0.0799654
+void item/iron-gear-wheel|rare 0.0355402
+void item/iron-gear-wheel|uncommon 0.319862
+void item/iron-plate|rare 0.00143298
+void item/iron-plate|uncommon 0.0128968
+void item/low-density-structure 0.153096
+void item/low-density-structure|rare 0.00177701
+void item/low-density-structure|uncommon 0.0159931
+void item/plastic-bar|rare 0.0023883
+void item/plastic-bar|uncommon 0.0214947
+void item/processing-unit 0.306192
+void item/processing-unit|rare 0.00355402
+void item/processing-unit|uncommon 0.0319862
+void item/solid-fuel 1.07167
+void item/solid-fuel|rare 0.0124391
+void item/solid-fuel|uncommon 0.111952
+void item/steel-plate 0.612385
+void item/steel-plate|rare 0.00710804
+void item/steel-plate|uncommon 0.0639723
+void item/stone|rare 0.00710804
+== fulgora: fulgora_quality_plan.json, as saved and with Find a fix
+-- balance 1
+status CONFLICT with_fixes fixes_close
+problem conflict fluid/electrolyte,fluid/holmium-solution,fluid/light-oil,fluid/water,item/accumulator,item/advanced-circuit,item/battery,item/copper-cable,item/copper-plate,item/electromagnetic-science-pack,item/electronic-circuit,item/holmium-plate,item/ice,item/low-density-structure,item/processing-unit,item/supercapacitor,item/superconductor
+problem conflict fluid/electrolyte,fluid/holmium-solution,fluid/light-oil,fluid/water,item/accumulator,item/advanced-circuit,item/battery,item/copper-cable,item/copper-plate,item/electromagnetic-science-pack,item/electronic-circuit,item/holmium-plate,item/ice,item/plastic-bar,item/processing-unit,item/supercapacitor,item/superconductor
+problem conflict fluid/electrolyte,fluid/holmium-solution,fluid/light-oil,fluid/water,item/electromagnetic-science-pack,item/holmium-ore,item/holmium-plate,item/ice,item/supercapacitor,item/superconductor
+problem conflict item/advanced-circuit|epic
+problem conflict item/advanced-circuit|legendary
+problem conflict item/advanced-circuit|rare
+problem conflict item/advanced-circuit|uncommon
+problem conflict item/battery|epic
+problem conflict item/battery|legendary
+problem conflict item/battery|rare
+problem conflict item/battery|uncommon
+problem conflict item/concrete|epic
+problem conflict item/concrete|legendary
+problem conflict item/concrete|rare
+problem conflict item/concrete|uncommon
+problem conflict item/copper-cable|epic
+problem conflict item/copper-cable|legendary
+problem conflict item/copper-cable|rare
+problem conflict item/copper-cable|uncommon
+problem conflict item/copper-plate|epic
+problem conflict item/copper-plate|legendary
+problem conflict item/copper-plate|rare
+problem conflict item/copper-plate|uncommon
+problem conflict item/holmium-ore|epic
+problem conflict item/holmium-ore|legendary
+problem conflict item/holmium-ore|rare
+problem conflict item/holmium-ore|uncommon
+problem conflict item/ice|epic
+problem conflict item/ice|legendary
+problem conflict item/ice|rare
+problem conflict item/ice|uncommon
+problem conflict item/iron-gear-wheel|epic
+problem conflict item/iron-gear-wheel|legendary
+problem conflict item/iron-gear-wheel|rare
+problem conflict item/iron-gear-wheel|uncommon
+problem conflict item/iron-plate|epic
+problem conflict item/iron-plate|legendary
+problem conflict item/iron-plate|rare
+problem conflict item/iron-plate|uncommon
+problem conflict item/low-density-structure|epic
+problem conflict item/low-density-structure|legendary
+problem conflict item/low-density-structure|rare
+problem conflict item/low-density-structure|uncommon
+problem conflict item/processing-unit|epic
+problem conflict item/processing-unit|legendary
+problem conflict item/processing-unit|rare
+problem conflict item/processing-unit|uncommon
+problem conflict item/solid-fuel|epic
+problem conflict item/solid-fuel|legendary
+problem conflict item/solid-fuel|rare
+problem conflict item/solid-fuel|uncommon
+problem conflict item/steel-plate|epic
+problem conflict item/steel-plate|legendary
+problem conflict item/steel-plate|rare
+problem conflict item/steel-plate|uncommon
+problem conflict item/stone|epic
+problem conflict item/stone|legendary
+problem conflict item/stone|rare
+problem conflict item/stone|uncommon
+fix item/advanced-circuit=0.47428 item/advanced-circuit|uncommon=0.0453704 item/advanced-circuit|rare=0.00453704 item/advanced-circuit|epic=0.000453704 item/advanced-circuit|legendary=5.04115e-05
+fix item/battery=0.0802469 item/battery|uncommon=0.0604938 item/battery|rare=0.00604938 item/battery|epic=0.000604938 item/battery|legendary=6.72154e-05
+fix item/concrete|uncommon=0.0907407 item/concrete|rare=0.00907407 item/concrete|epic=0.000907407 item/concrete|legendary=0.000100823
+fix item/copper-cable=0.725766 item/copper-cable|uncommon=0.100926 item/copper-cable|rare=0.0100926 item/copper-cable|epic=0.00100926 item/copper-cable|legendary=0.00011214
+fix item/copper-plate|uncommon=0.00411523 item/copper-plate|rare=0.000411523 item/copper-plate|epic=4.11523e-05 item/copper-plate|legendary=4.57247e-06
+fix item/holmium-ore|uncommon=0.0151235 item/holmium-ore|rare=0.00151235 item/holmium-ore|epic=0.000151235 item/holmium-ore|legendary=1.68038e-05
+fix item/ice=0.708076 item/ice|uncommon=0.0756173 item/ice|rare=0.00756173 item/ice|epic=0.000756173 item/ice|legendary=8.40192e-05
+fix item/iron-gear-wheel=3.02469 item/iron-gear-wheel|uncommon=0.302469 item/iron-gear-wheel|rare=0.0302469 item/iron-gear-wheel|epic=0.00302469 item/iron-gear-wheel|legendary=0.000336077
+fix item/iron-plate|uncommon=0.0185185 item/iron-plate|rare=0.00185185 item/iron-plate|epic=0.000185185 item/iron-plate|legendary=2.05761e-05 or item/plastic-bar
+fix item/low-density-structure=0.151235 item/low-density-structure|uncommon=0.0151235 item/low-density-structure|rare=0.00151235 item/low-density-structure|epic=0.000151235 item/low-density-structure|legendary=1.68038e-05
+fix item/processing-unit=0.0967078 item/processing-unit|uncommon=0.0302469 item/processing-unit|rare=0.00302469 item/processing-unit|epic=0.000302469 item/processing-unit|legendary=3.36077e-05
+fix item/solid-fuel|uncommon=0.105864 item/solid-fuel|rare=0.0105864 item/solid-fuel|epic=0.00105864 item/solid-fuel|legendary=0.000117627
+fix item/steel-plate|uncommon=0.0604938 item/steel-plate|rare=0.00604938 item/steel-plate|epic=0.000604938 item/steel-plate|legendary=6.72154e-05
+fix item/stone|uncommon=0.0604938 item/stone|rare=0.00604938 item/stone|epic=0.000604938 item/stone|legendary=6.72154e-05
+copies Accumulator #20 0.740741
+copies Advanced circuit recycling #21 0.0617284
+copies Battery recycling #19 0
+copies Copper cable recycling #17 0.0114312
+copies Electrolyte #6 0.488683
+copies Electromagnetic science pack #10 0.925926
+copies Electronic circuit recycling #16 0.0514403
+copies Heavy oil #12 0.00185757
+copies Holmium plate #5 0.131687
+copies Holmium solution #4 0.756173
+copies Iron gear wheel #2 1.12026
+copies Iron gear wheel recycling #13 0
+copies Light oil #8 0.0137174
+copies Low density structure recycling #15 0
+copies Processing unit recycling #18 0.257202
+copies Scrap #1 1.12026
+copies Supercapacitor #9 0.308642
+copies Superconductor #7 0.102881
+copies Water #3 0.0240484
+copies set by Iron gear wheel #2 item/advanced-circuit,item/advanced-circuit|uncommon,item/advanced-circuit|rare,item/advanced-circuit|epic,item/advanced-circuit|legendary,item/battery,item/battery|uncommon,item/battery|rare,item/battery|epic,item/battery|legendary,item/concrete|uncommon,item/concrete|rare,item/concrete|epic,item/concrete|legendary,item/copper-cable,item/copper-cable|uncommon,item/copper-cable|rare,item/copper-cable|epic,item/copper-cable|legendary,item/holmium-ore,item/holmium-ore|uncommon,item/holmium-ore|rare,item/holmium-ore|epic,item/holmium-ore|legendary,item/ice,item/ice|uncommon,item/ice|rare,item/ice|epic,item/ice|legendary,item/iron-gear-wheel,item/iron-gear-wheel|uncommon,item/iron-gear-wheel|rare,item/iron-gear-wheel|epic,item/iron-gear-wheel|legendary,item/low-density-structure,item/low-density-structure|uncommon,item/low-density-structure|rare,item/low-density-structure|epic,item/low-density-structure|legendary,item/processing-unit,item/processing-unit|uncommon,item/processing-unit|rare,item/processing-unit|epic,item/processing-unit|legendary,item/solid-fuel|uncommon,item/solid-fuel|rare,item/solid-fuel|epic,item/solid-fuel|legendary,item/steel-plate|uncommon,item/steel-plate|rare,item/steel-plate|epic,item/steel-plate|legendary,item/stone|uncommon,item/stone|rare,item/stone|epic,item/stone|legendary
+void item/concrete 0.907407
+void item/iron-plate 0
+void item/solid-fuel 1.05864
+void item/steel-plate 0.604938
+void item/stone 0.333848
+-- balance 2
+status CONFLICT with_fixes fixes_close
+problem conflict fluid/electrolyte,fluid/holmium-solution,fluid/light-oil,fluid/water,item/accumulator,item/advanced-circuit,item/battery,item/copper-cable,item/copper-plate,item/electromagnetic-science-pack,item/electronic-circuit,item/holmium-plate,item/ice,item/low-density-structure,item/processing-unit,item/supercapacitor,item/superconductor
+problem conflict fluid/electrolyte,fluid/holmium-solution,fluid/light-oil,fluid/water,item/accumulator,item/advanced-circuit,item/battery,item/copper-cable,item/copper-plate,item/electromagnetic-science-pack,item/electronic-circuit,item/holmium-plate,item/ice,item/plastic-bar,item/processing-unit,item/supercapacitor,item/superconductor
+problem conflict fluid/electrolyte,fluid/holmium-solution,fluid/light-oil,fluid/water,item/electromagnetic-science-pack,item/holmium-ore,item/holmium-plate,item/ice,item/supercapacitor,item/superconductor
+problem conflict item/advanced-circuit|epic
+problem conflict item/advanced-circuit|legendary
+problem conflict item/advanced-circuit|rare
+problem conflict item/advanced-circuit|uncommon
+problem conflict item/battery|epic
+problem conflict item/battery|legendary
+problem conflict item/battery|rare
+problem conflict item/battery|uncommon
+problem conflict item/concrete|epic
+problem conflict item/concrete|legendary
+problem conflict item/concrete|rare
+problem conflict item/concrete|uncommon
+problem conflict item/copper-cable|epic
+problem conflict item/copper-cable|legendary
+problem conflict item/copper-cable|rare
+problem conflict item/copper-cable|uncommon
+problem conflict item/copper-plate|epic
+problem conflict item/copper-plate|legendary
+problem conflict item/copper-plate|rare
+problem conflict item/copper-plate|uncommon
+problem conflict item/holmium-ore|epic
+problem conflict item/holmium-ore|legendary
+problem conflict item/holmium-ore|rare
+problem conflict item/holmium-ore|uncommon
+problem conflict item/ice|epic
+problem conflict item/ice|legendary
+problem conflict item/ice|rare
+problem conflict item/ice|uncommon
+problem conflict item/iron-gear-wheel|epic
+problem conflict item/iron-gear-wheel|legendary
+problem conflict item/iron-gear-wheel|rare
+problem conflict item/iron-gear-wheel|uncommon
+problem conflict item/iron-plate|epic
+problem conflict item/iron-plate|legendary
+problem conflict item/iron-plate|rare
+problem conflict item/iron-plate|uncommon
+problem conflict item/low-density-structure|epic
+problem conflict item/low-density-structure|legendary
+problem conflict item/low-density-structure|rare
+problem conflict item/low-density-structure|uncommon
+problem conflict item/processing-unit|epic
+problem conflict item/processing-unit|legendary
+problem conflict item/processing-unit|rare
+problem conflict item/processing-unit|uncommon
+problem conflict item/solid-fuel|epic
+problem conflict item/solid-fuel|legendary
+problem conflict item/solid-fuel|rare
+problem conflict item/solid-fuel|uncommon
+problem conflict item/steel-plate|epic
+problem conflict item/steel-plate|legendary
+problem conflict item/steel-plate|rare
+problem conflict item/steel-plate|uncommon
+problem conflict item/stone|epic
+problem conflict item/stone|legendary
+problem conflict item/stone|rare
+problem conflict item/stone|uncommon
+fix item/advanced-circuit=0.47428 item/advanced-circuit|uncommon=0.0453704 item/advanced-circuit|rare=0.00453704 item/advanced-circuit|epic=0.000453704 item/advanced-circuit|legendary=5.04115e-05
+fix item/battery=0.0802469 item/battery|uncommon=0.0604938 item/battery|rare=0.00604938 item/battery|epic=0.000604938 item/battery|legendary=6.72154e-05
+fix item/concrete|uncommon=0.0907407 item/concrete|rare=0.00907407 item/concrete|epic=0.000907407 item/concrete|legendary=0.000100823
+fix item/copper-cable=0.725766 item/copper-cable|uncommon=0.100926 item/copper-cable|rare=0.0100926 item/copper-cable|epic=0.00100926 item/copper-cable|legendary=0.00011214
+fix item/copper-plate|uncommon=0.00411523 item/copper-plate|rare=0.000411523 item/copper-plate|epic=4.11523e-05 item/copper-plate|legendary=4.57247e-06
+fix item/holmium-ore|uncommon=0.0151235 item/holmium-ore|rare=0.00151235 item/holmium-ore|epic=0.000151235 item/holmium-ore|legendary=1.68038e-05
+fix item/ice=0.708076 item/ice|uncommon=0.0756173 item/ice|rare=0.00756173 item/ice|epic=0.000756173 item/ice|legendary=8.40192e-05
+fix item/iron-gear-wheel=3.02469 item/iron-gear-wheel|uncommon=0.302469 item/iron-gear-wheel|rare=0.0302469 item/iron-gear-wheel|epic=0.00302469 item/iron-gear-wheel|legendary=0.000336077
+fix item/iron-plate|uncommon=0.0185185 item/iron-plate|rare=0.00185185 item/iron-plate|epic=0.000185185 item/iron-plate|legendary=2.05761e-05 or item/plastic-bar
+fix item/low-density-structure=0.151235 item/low-density-structure|uncommon=0.0151235 item/low-density-structure|rare=0.00151235 item/low-density-structure|epic=0.000151235 item/low-density-structure|legendary=1.68038e-05
+fix item/processing-unit=0.0967078 item/processing-unit|uncommon=0.0302469 item/processing-unit|rare=0.00302469 item/processing-unit|epic=0.000302469 item/processing-unit|legendary=3.36077e-05
+fix item/solid-fuel|uncommon=0.105864 item/solid-fuel|rare=0.0105864 item/solid-fuel|epic=0.00105864 item/solid-fuel|legendary=0.000117627
+fix item/steel-plate|uncommon=0.0604938 item/steel-plate|rare=0.00604938 item/steel-plate|epic=0.000604938 item/steel-plate|legendary=6.72154e-05
+fix item/stone|uncommon=0.0604938 item/stone|rare=0.00604938 item/stone|epic=0.000604938 item/stone|legendary=6.72154e-05
+copies Accumulator #20 0.740741
+copies Advanced circuit recycling #21 0.0617284
+copies Battery recycling #19 0
+copies Copper cable recycling #17 0.0114312
+copies Electrolyte #6 0.488683
+copies Electromagnetic science pack #10 0.925926
+copies Electronic circuit recycling #16 0.0514403
+copies Heavy oil #12 0.00185757
+copies Holmium plate #5 0.131687
+copies Holmium solution #4 0.756173
+copies Iron gear wheel #2 1.12026
+copies Iron gear wheel recycling #13 0
+copies Light oil #8 0.0137174
+copies Low density structure recycling #15 0
+copies Processing unit recycling #18 0.257202
+copies Scrap #1 1.12026
+copies Supercapacitor #9 0.308642
+copies Superconductor #7 0.102881
+copies Water #3 0.0240484
+copies set by Iron gear wheel #2 item/advanced-circuit,item/advanced-circuit|uncommon,item/advanced-circuit|rare,item/advanced-circuit|epic,item/advanced-circuit|legendary,item/battery,item/battery|uncommon,item/battery|rare,item/battery|epic,item/battery|legendary,item/concrete|uncommon,item/concrete|rare,item/concrete|epic,item/concrete|legendary,item/copper-cable,item/copper-cable|uncommon,item/copper-cable|rare,item/copper-cable|epic,item/copper-cable|legendary,item/holmium-ore,item/holmium-ore|uncommon,item/holmium-ore|rare,item/holmium-ore|epic,item/holmium-ore|legendary,item/ice,item/ice|uncommon,item/ice|rare,item/ice|epic,item/ice|legendary,item/iron-gear-wheel,item/iron-gear-wheel|uncommon,item/iron-gear-wheel|rare,item/iron-gear-wheel|epic,item/iron-gear-wheel|legendary,item/low-density-structure,item/low-density-structure|uncommon,item/low-density-structure|rare,item/low-density-structure|epic,item/low-density-structure|legendary,item/processing-unit,item/processing-unit|uncommon,item/processing-unit|rare,item/processing-unit|epic,item/processing-unit|legendary,item/solid-fuel|uncommon,item/solid-fuel|rare,item/solid-fuel|epic,item/solid-fuel|legendary,item/steel-plate|uncommon,item/steel-plate|rare,item/steel-plate|epic,item/steel-plate|legendary,item/stone|uncommon,item/stone|rare,item/stone|epic,item/stone|legendary
+void item/concrete 0.907407
+void item/iron-plate 0
+void item/solid-fuel 1.05864
+void item/steel-plate 0.604938
+void item/stone 0.333848

@@ -224,6 +224,48 @@ scenario("a void row with a quality condition takes the tiers it matches", funct
   say(N, plan.rebalance(N))
 end)
 
+-- Where the order of the kinds matters more than the rates: a fluid's rate is in the hundreds
+-- or thousands, and an import of what a sink asks for is still the last resort.
+scenario("a fluid nothing makes, two factories from the sink's item", function(say)
+  fake.reset()
+  plans.factory(N, "science", { ["fluid/water"] = -200, ["item/automation-science-pack"] = 1 })
+  plans.factory(N, "water", { ["fluid/steam"] = -100, ["fluid/water"] = 1 })
+  plans.sink(N, "out", { ["item/automation-science-pack"] = 1 })
+  say(N, plan.rebalance(N))
+end)
+
+scenario("a factory without its pump: 5 000 and 20 000 water an item", function(say)
+  for _, water in ipairs({ 5000, 20000 }) do
+    fake.reset()
+    plans.factory(N, "plastic", { ["fluid/water"] = -water, ["item/plastic-bar"] = 1 })
+    plans.sink(N, "out", { ["item/plastic-bar"] = 1 })
+    say(N, plan.rebalance(N))
+  end
+end)
+
+scenario("an oil factory whose gas leaves 400 heavy oil over, used or not", function(say)
+  fake.reset()
+  plans.factory(N, "oil", { ["fluid/crude-oil"] = -1, ["fluid/petroleum-gas"] = 1, ["fluid/heavy-oil"] = 400 })
+  plans.factory(N, "crude", { ["fluid/crude-oil"] = 1 })
+  plans.sink(N, "out", { ["fluid/petroleum-gas"] = 1 })
+  say(N, plan.rebalance(N))
+  fake.reset()
+  plans.factory(N, "oil", { ["fluid/crude-oil"] = -1, ["fluid/petroleum-gas"] = 1, ["fluid/heavy-oil"] = 400 })
+  plans.factory(N, "crude", { ["fluid/crude-oil"] = 1 })
+  plans.factory(N, "lube", { ["fluid/heavy-oil"] = -1, ["fluid/lubricant"] = 1 })
+  plans.sink(N, "out", { ["fluid/petroleum-gas"] = 1, ["fluid/lubricant"] = 1 })
+  say(N, plan.rebalance(N))
+end)
+
+for _, fixture in ipairs({ "fulgora_scrap_plan.json", "fulgora_recyclers_plan.json", "fulgora_quality_plan.json" }) do
+  scenario("fulgora: " .. fixture .. ", as saved and with Find a fix", function(say)
+    fake.reset({ quality = true })
+    plans.load(fixture)
+    say("fulgora", plan.rebalance("fulgora"))
+    say("fulgora", plan.find_fix("fulgora"))
+  end)
+end
+
 local function run_all()
   local out = {}
   for _, s in ipairs(scenarios) do

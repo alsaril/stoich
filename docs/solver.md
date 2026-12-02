@@ -117,7 +117,8 @@ rates with the linear program (`plan_lp.settle_boundaries`):
 1. Solve the equations. EXACT: done.
 2. If a free column involves a void or import, solve the linear program: every non-anchored
    unit ≥ 0, the plan's item and split equations, the sinks fixed. Minimize the items a second
-   voided and imported, with the same costs and factory rules as the diagnosis (below).
+   voided and imported, in the same order of costs and with the same factory rules as the
+   diagnosis (below).
 3. Fix each void and import at the program's rate, then solve the equations again. Free
    columns left now involve only factories, such as two factories making one item with no
    split set. Those stay prompts: a real choice is the player's.
@@ -149,20 +150,35 @@ program's voids and imports are the suggested fixes.
 
 **Constraints:** every item balances; the plan's splits hold; the sinks run at their scale.
 
-**Objective:** the sum of cost × rate, rates in items (or fluid units) a second
-(`plan_lp.FIX_COSTS`):
+**Objective:** five stages, minimized one after another, each among the answers that keep
+the ones before it at their minimum (`plan_lp.STAGES`, `lp.minimize_stages`). Rates are in
+items (or fluid units) a second.
 
-| Variable | Cost | Why |
+| Stage | Minimized | Why |
 | --- | --- | --- |
-| void of an item nothing uses | 1 | the end of a chain: where a surplus belongs |
-| void of an item a factory could use | 3 | voiding before a factory that could use it leaves the plan unsettled |
-| import of an item nothing makes | 1 000 | needed, but only after every void |
-| import of an item a factory makes | 100 000 | otherwise "import the science's ingredients and build nothing" is cheapest |
-| import of what a sink asks for | 10 000 000 | the plan exists to make it |
-| a factory's copy | 0.001 | a tie goes to running less |
+| 1 | imports of what a sink asks for | the plan exists to make it: the last resort |
+| 2 | imports of items a factory makes | otherwise "import the science's ingredients and build nothing" closes any plan |
+| 3 | imports of items nothing makes | needed, and the least of them |
+| 4 | voids: 1 for an item nothing uses, 3 for one a factory could use | the end of a chain is where a surplus belongs; voiding before a factory that could use it leaves the plan unsettled |
+| 5 | the factories' copies | a tie goes to running less |
 
-Costs are per item a second, not per item's largest flow: normalizing makes voiding cable
-before a recycler (32 a second per copy) look almost free.
+The stage minimized first is the one avoided most, so the fixes a player reaches for come in
+the reverse order: voids, then imports of what nothing makes, and a sink's own item only
+when nothing else closes the plan. The two weights inside stage 4 are a preference to trade
+off, not an order. Rates are per item a second, not per item's largest flow: normalizing
+makes voiding cable before a recycler (32 a second per copy) look almost free.
+
+**Why stages and not one row of costs.** Until 0.5.2 the kinds were weights in one sum (a
+void 1 or 3, the imports 1 000, 100 000 and 10 000 000, a copy 0.001). Weights are a strict
+order only while no rate is larger than the ratio of two of them, and fluids flow in the
+thousands. A sink asking for 1 science pack a second, the science made from 200 water, the
+water from 100 steam, and nothing making steam: 20 000 steam a second weighed 2e7, the pack
+itself 1e7, so the plan said to import the pack and build nothing. A single factory with a
+fluid input nothing makes did the same past 10 000 units an item. With stages no rate
+crosses kinds. The simplex adds no rows for them: at a stage's optimum every non-basic
+column whose reduced cost is above 0 would raise that stage, so it is held at 0 from there
+on, and the next stage starts from the same tableau. On the real plans the answers are the
+same (one tie between two qualities of holmium ore falls the other way) at the same cost.
 
 **Two rules the costs can't express**, applied by solving again:
 
@@ -179,18 +195,26 @@ before a recycler (32 a second per copy) look almost free.
    accumulators instead.
 
 The rules are preferences. A ban that leaves the program no answer at all is undone and not
-made again, and the last answer stands. When the plan's own rates are settled, rule 2 can ban
+made again, and the last answer stands. A rule's bans belong to the program they were made
+for: the search for one alternative doesn't inherit the bans of the one before. Out of budget
+while the rules are applied, there is no answer, though one without the rules is in hand: its
+fixes could run a factory only to void and wouldn't be the ones Find a fix gives, so the plan
+waits for Find a fix rather than show them. When the plan's own rates are settled, rule 2 can ban
 the plan's own void of an item. With a split of the player's in place, that void may be the
 only way to close the plan. Without the undo, the plan then said "can't balance" with
 nothing to suggest.
 
 **Splits in the way.** A player's split is a ratio the program keeps. One can make the plan
 unable to close without imports: recyclers of every quality held at the same copies tie scrap
-to a recycler of rare processing units that nothing feeds. When the answer imports, one plain
-program runs without any split. If that imports less, the splits its answer breaks (a line's
-part of the item off its share) are in the way: each is named with a Remove split action,
-and the fixes shown are the ones without them. One extra program, however many splits.
-(Trying each split on its own was exact but took one program per split.)
+to a recycler of rare processing units that nothing feeds. When the answer imports, the
+program runs again without any split, under the same two rules. If that imports less (the
+import stages compared one at a time), the splits its answer breaks (a line's part of the item
+off its share) may be in the way. The plan is then solved without those splits only: when that
+imports less too, each is named with a Remove split action, and the fixes shown are the ones
+without them. However many splits, it is two more solves. (Trying each split on its own was
+exact but took one per split. Until 0.5.2 the split-free program ran without the rules, so a
+rule's ban could pass for a split in the way, and the splits were named whether or not the
+plan without them imported less.)
 
 **Counts while the plan can't balance.** The equations have no answer then, and their
 partial one has factories below 0. The plan shows the copies of the diagnosis's answer
@@ -211,7 +235,10 @@ fixes, the split check and the alternatives (`plan_lp.AUTO_WORK`, about half a s
 game). Work is the simplex's arithmetic operations, counted, not time, so every peer stops at
 the same point; a program stops inside when the budget is spent. Alternatives stop when the budget is gone. A plan
 that runs out before its fixes are known is marked complicated and offers Find a fix, which
-has no budget and lists every alternative. One that runs out while settling its voids'
+has twenty times the budget (`plan_lp.FULL_WORK`, about ten seconds at worst; the largest plan
+known needs a fifth of it) and so lists every alternative. It is an edit: its result is the
+plan's, and every peer runs it, so only a player who may edit can start it. A plan that runs
+out of that too is too large, like one the simplex gives up on. One that runs out while settling its voids'
 rates is "Not worked out": copies "?", no split prompts (the free rates are a question of
 budget, not a choice), and Find a fix. The real Fulgora plans get their fixes within it.
 The simplex itself also stops after 50 × (rows + columns) pivots; a plan it gives up on
@@ -286,15 +313,36 @@ taking its void's 16 rows away one at a time:
 Every state gets its fixes without Find a fix; the alternatives take what is left of the
 budget. The game's Lua takes about 47 ns per counted operation, three times plain Lua 5.5.
 
+The stages of 0.5.3 cost what the weights did. The test suite's plans, balanced in the game
+without a player (`test-world/run_headless.sh solver`, the headless build on a two-core
+server about half as fast as the machine above), with the answers the same as plain Lua's:
+
+| Plan | State | 0.5.2 | 0.5.3 |
+| --- | --- | --- | --- |
+| fulgora | can't balance | 320 ms (2.65 M) | 310 ms (3.02 M) |
+| fulgora, balanced | rates settled | 121 ms (1.02 M) | 126 ms (1.05 M) |
+| fulgora scrap | can't balance | 296 ms (2.91 M) | 285 ms (3.35 M) |
+| recyclers | can't balance, the whole budget | 1.03 s | 0.85 s |
+| recyclers of every quality | can't balance, the whole budget | 1.09 s | 1.04 s |
+| recyclers of every quality | Find a fix | 4.04 s (36.4 M) | 3.69 s (36.1 M) |
+
+A stage counts two fresh objective rows more, so the counted work of a program is up to 17%
+higher while the time is not: within the budget a plan gets a little less done (two plans
+searched fewer alternatives and listed the same ones).
+
 ## Open questions
 
-- **Fluids against items.** A fluid unit costs the same as an item, and fluids flow in the
-  hundreds a second, so voiding water looks expensive next to voiding ice. That is right for
-  ice and water; should fluid voids have their own scale?
+- **Fluids against items.** Inside the void stage a fluid unit weighs the same as an item, and
+  fluids flow in the hundreds a second, so voiding water looks expensive next to voiding ice.
+  That is right for ice and water; should fluid voids have their own scale? (Between kinds
+  the question is gone: an import is never traded for voids.)
 - **Two producers, no split.** When the program settles voids, should it also pick a split it
   needs, saying which it picked? Or should the plan always stop and ask, as now?
 - **Quality chance above 100%.** The roll model was measured in the game; plans with such
   chances are rare and their fixes untested.
-- **Imports of a sink's item.** At 10 000 000 they come last but are still possible, such as
-  when nothing makes the science. Should the fix list say "build a factory for it" instead of
-  offering an import?
+- **Imports of a sink's item.** They come last but are still possible, such as when nothing
+  makes the science. Should the fix list say "build a factory for it" instead of offering an
+  import?
+- **A huge import against a small one.** Stages mean a sink's item is never imported while any
+  other import closes the plan, however large (20 000 steam a second above). If a huge import
+  should sometimes lose, that is a rule to decide and write down, not a ratio of weights.

@@ -17,6 +17,18 @@ t.test("format: typed numbers, with ',' as decimal mark and k / M suffixes", fun
   t.eq(fp_util.parse_number(nil), nil)
 end)
 
+t.test("format: a typed number a plan can't hold is no number", function()
+  t.eq(fp_util.parse_number("1000000M"), 1e12, "the largest")
+  t.eq(fp_util.parse_number("1000001M"), nil)
+  t.eq(fp_util.parse_number("-1000001M"), nil)
+  -- 400 digits read as inf, 300 digits and M overflow in the product
+  t.eq(fp_util.parse_number(string.rep("9", 400)), nil)
+  t.eq(fp_util.parse_number(string.rep("9", 300) .. "M"), nil)
+  t.eq(fp_util.sane_number(0 / 0), false)
+  t.eq(fp_util.sane_number(math.huge), false)
+  t.eq(fp_util.sane_number(-1e12), true)
+end)
+
 t.test("format: counts keep 2 decimals (or the asked number), trailing zeros trimmed", function()
   t.eq(fp_util.format_count(nil), "?")
   t.eq(fp_util.format_count(0.004), "0")

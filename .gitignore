@@ -3,6 +3,7 @@
 # built world, screenshots, reports, dumps of your saves, your local paths
 test-world/.game/
 test-world/.headless/
+test-world/stoich-solver/plans.lua
 test-world/screenshots/
 test-world/stoich-test-k2.zip
 test-world/*.txt

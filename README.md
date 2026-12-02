@@ -173,7 +173,10 @@ code (without `tests/`) and tags `v<version>`. Push the tag yourself.
   only when nothing else closes it, imported) per second with every factory running forwards
   and the sinks getting their rates. It minimises what is voided, not how many items are:
   it may list one more item than a person would. After each change it gets about half a second
-  (in the game), alternatives included; a plan that needs more offers Find a fix, which lists them all.
+  (in the game), alternatives included; a plan that needs more offers Find a fix, which lists them all
+  (an edit: with editing for admins only, an admin runs it). Imports and voids are kept in a
+  strict order, whatever the rates: an input nothing makes is imported, however much of it,
+  before the product a sink asks for.
 - **Quality:** the qualities of an item share its belt (its belt check sums them). A chance
   above 100% is modelled as the game's tooltip shows it; rates of quality byproducts are
   long-run averages of random rolls.
