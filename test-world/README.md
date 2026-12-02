@@ -53,6 +53,26 @@ The same variables can also be set in the environment.
 `dump` output is your save's data: delete it when done. A failing step is logged in the
 driver's log (`FAILED`, `NOT SAVED`); the game log is `.game/factorio-current.log`.
 
+## Without a window: the headless build
+
+`run_headless.sh` runs checks that need the game but no player, in Factorio's headless server
+(Linux only; a free download from factorio.com/download, no account needed; its `data` folder
+has Space Age, Quality and Elevated rails). It works on a machine without a display, where
+`run_game.sh` can't run. Unpack it to `~/factorio-headless`, or set `FACTORIO_HEADLESS` in
+`local.env`. Its data folder is `test-world/.headless`.
+
+```sh
+./run_headless.sh mechanics   # 3 game hours in about 3 minutes
+```
+
+| Mode | What it does | Output |
+|------|--------------|--------|
+| `mechanics` | The game's spoilage mechanics, for the Gleba plans (`docs/plan-gleba-*.md`): the `stoich-mechanics` mod adds test items and recipes with chosen spoil times, builds small experiments on a lab surface and measures them: how stacks merge, a product's freshness from its ingredients and from the craft's time, the product flags, belts, production statistics, a lab's use of packs by freshness, a biochamber's fuel, freshness against stock ÷ flow, and the prototype data (spoil times by quality, plants, towers, burners). Stoich is loaded too: that it loads in this version is a check of its own. | `mechanics.txt` |
+
+A check there is a mod with `on_tick` steps (there is no player to open a GUI, so the
+`stoich-debug` driver steps of the other modes don't apply); the map is made with `--create`
+and run with `--benchmark`, as fast as the machine goes.
+
 ## How it works
 
 - The game runs with `--config`, `--mod-directory` and `--load-game` pointing into

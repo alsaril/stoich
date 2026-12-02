@@ -1,0 +1,9 @@
+{
+  "name": "stoich-mechanics",
+  "version": "0.0.1",
+  "title": "Stoich mechanics checks",
+  "author": "test",
+  "description": "Checks the game's spoilage mechanics for Stoich's Gleba plans, without a player (headless). Writes script-output/stoich-mechanics/report.txt (test only).",
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1", "space-age"]
+}
